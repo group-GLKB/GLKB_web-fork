@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-import { updateAvatar } from './Auth';
+import { loginWithGoogle, updateAvatar, verifyCode } from './Auth';
 
 jest.mock('axios');
 
@@ -31,5 +31,67 @@ describe('updateAvatar', () => {
 
     expect(result.user).toEqual({ id: 7, avatar_id: 5, tier: 'pro' });
     expect(JSON.parse(localStorage.getItem('user'))).toEqual(result.user);
+  });
+});
+
+describe('signing in with an invite code', () => {
+  const signedIn = (referral) => ({
+    data: {
+      access_token: 't', token_type: 'bearer', user: { id: 42 }, referral,
+    },
+  });
+
+  beforeEach(() => {
+    localStorage.clear();
+    jest.clearAllMocks();
+  });
+
+  it('sends the stored code, with cookies, and drops it once signed in', async () => {
+    localStorage.setItem('glkb_referral_code', 'K3XA9QPM');
+    axios.post.mockResolvedValue(signedIn({ applied: true, credits: 200, reason: null }));
+
+    const result = await verifyCode('friend@example.com', '123456');
+
+    expect(axios.post).toHaveBeenCalledWith(
+      '/api/v1/email-auth/verify',
+      { email: 'friend@example.com', code: '123456', referral_code: 'K3XA9QPM' },
+      { withCredentials: true },
+    );
+    expect(result.referral).toEqual({ applied: true, credits: 200, reason: null });
+    expect(localStorage.getItem('glkb_referral_code')).toBeNull();
+  });
+
+  it('drops the code even when it did not apply', async () => {
+    localStorage.setItem('glkb_referral_code', 'K3XA9QPM');
+    axios.post.mockResolvedValue(signedIn({ applied: false, credits: 0, reason: 'not_new_account' }));
+
+    const result = await loginWithGoogle('google-id-token');
+
+    expect(axios.post).toHaveBeenCalledWith(
+      '/api/v1/email-auth/google',
+      { credential: 'google-id-token', referral_code: 'K3XA9QPM' },
+      { withCredentials: true },
+    );
+    expect(result.referral.applied).toBe(false);
+    expect(localStorage.getItem('glkb_referral_code')).toBeNull();
+  });
+
+  it('sends no referral_code field when there is none, and reads a null referral', async () => {
+    axios.post.mockResolvedValue(signedIn(null));
+
+    const result = await verifyCode('a@b.c', '123456');
+
+    expect(axios.post.mock.calls[0][1]).toEqual({ email: 'a@b.c', code: '123456' });
+    expect(result.referral).toBeNull();
+  });
+
+  it('keeps the code when the sign-in fails, for the retry', async () => {
+    localStorage.setItem('glkb_referral_code', 'K3XA9QPM');
+    axios.post.mockRejectedValue({ response: { data: { detail: 'Invalid code' } } });
+
+    const result = await verifyCode('friend@example.com', '000000');
+
+    expect(result.success).toBe(false);
+    expect(localStorage.getItem('glkb_referral_code')).toBe('K3XA9QPM');
   });
 });

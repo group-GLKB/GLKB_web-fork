@@ -1,5 +1,12 @@
 import axios from 'axios';
 
+import {
+  clearReferralCode,
+  parseReferralResult,
+  referralCodeField,
+  WITH_COOKIES,
+} from './referrals';
+
 const API_BASE_URL = '/api/v1/auth';
 const EMAIL_AUTH_BASE_URL = '/api/v1/email-auth';
 
@@ -105,6 +112,28 @@ export const isAuthenticated = () => {
 
 // ============ Email Verification Auth ============
 
+/**
+ * Store a successful email/Google sign-in and say what became of the invite code, if one was
+ * sent (`referral`: null when none was). The code only counts on an account's first sign-in, so
+ * it is dropped now whatever the outcome. A FAILED sign-in never reaches here: the code is kept
+ * for the retry.
+ */
+const completeSignIn = (data) => {
+  const { access_token, token_type, user } = data;
+
+  localStorage.setItem('access_token', access_token);
+  localStorage.setItem('token_type', token_type);
+  localStorage.setItem('user', JSON.stringify(user));
+  clearReferralCode();
+
+  return {
+    success: true,
+    token: access_token,
+    user: user,
+    referral: parseReferralResult(data.referral)
+  };
+};
+
 // Send verification code to email (auto-registers new users)
 export const sendVerificationCode = async (email) => {
   try {
@@ -128,23 +157,14 @@ export const sendVerificationCode = async (email) => {
 // Verify code and get JWT token
 export const verifyCode = async (email, code) => {
   try {
+    // With cookies: the backend reads the guest cookie to judge an invite.
     const response = await axios.post(`${EMAIL_AUTH_BASE_URL}/verify`, {
       email,
-      code
-    });
+      code,
+      ...referralCodeField()
+    }, WITH_COOKIES);
 
-    const { access_token, token_type, user } = response.data;
-
-    // Store token in localStorage
-    localStorage.setItem('access_token', access_token);
-    localStorage.setItem('token_type', token_type);
-    localStorage.setItem('user', JSON.stringify(user));
-
-    return {
-      success: true,
-      token: access_token,
-      user: user
-    };
+    return completeSignIn(response.data);
   } catch (error) {
     return {
       success: false,
@@ -157,20 +177,11 @@ export const verifyCode = async (email, code) => {
 export const loginWithGoogle = async (credential) => {
   try {
     const response = await axios.post(`${EMAIL_AUTH_BASE_URL}/google`, {
-      credential
-    });
+      credential,
+      ...referralCodeField()
+    }, WITH_COOKIES);
 
-    const { access_token, token_type, user } = response.data;
-
-    localStorage.setItem('access_token', access_token);
-    localStorage.setItem('token_type', token_type);
-    localStorage.setItem('user', JSON.stringify(user));
-
-    return {
-      success: true,
-      token: access_token,
-      user: user
-    };
+    return completeSignIn(response.data);
   } catch (error) {
     return {
       success: false,

@@ -23,6 +23,7 @@ import { ABOUT_PATH, CHAT_HOME_PATH, isConversationPath } from '../../config/ent
 import { isRunActive } from '../../service/activeRun';
 import { trackGtagEvent } from '../../utils/gtag';
 import LoginModal from '../Auth/LoginModal';
+import ReferralNotices from '../Referral/ReferralNotices';
 import PersistentAgentSurface from './PersistentAgentSurface';
 import NavBarWhite from '../Units/NavBarWhite';
 
@@ -190,6 +191,8 @@ const AppLayout = () => {
             </div>
             {/* Sign-in lives in an overlay so it can appear over any page. */}
             <LoginModal />
+            {/* An invite link's banner and the welcome after it pays out, on any page. */}
+            <ReferralNotices />
         </>
     );
 };

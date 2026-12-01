@@ -16,6 +16,8 @@ const GUEST_ALLOWED_ENDPOINT_PREFIXES = [
   '/api/v1/credits/pricing',
   // Public bibliographic records: the "Cite this paper" dialog opens for guests too.
   '/api/v1/citation',
+  // An invite link's check, made by signed-out visitors on arrival (service/referrals.js).
+  '/api/v1/referrals/codes',
 ];
 
 const normalizeRequestUrl = (url = '') => {

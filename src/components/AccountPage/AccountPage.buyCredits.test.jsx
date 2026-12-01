@@ -56,6 +56,9 @@ jest.mock('../../service/balance', () => {
     };
 });
 jest.mock('../../utils/gtag', () => ({ trackGtagEvent: () => {} }));
+jest.mock('../../service/referrals', () => ({
+    fetchMyReferral: () => Promise.resolve(null),
+}));
 
 // eslint-disable-next-line import/first
 import AccountPage, { nextResetText } from './index';
