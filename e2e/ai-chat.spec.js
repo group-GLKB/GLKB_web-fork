@@ -58,6 +58,34 @@ test('AI Chat returns a non-empty response', { timeout: 150000 }, async ({ page 
   await citationLinks.first().hover();
   await expect(page.locator(`.references-list [data-pubmed-id="${firstCitationId}"]`))
     .toHaveClass(/highlighted/, { timeout: 5000 });
+  /* That hover leaves .ref-hover-card open near the first citation, and nothing short of a real
+     mouseleave reliably closes it — scrolling, resizing and moving the mouse away were all tried
+     here and none of them did, against the production build (the card's own 'resize'/'scroll'
+     listeners notwithstanding). Rather than fight that, select the answer's LAST block instead of
+     its first: the card sits near the citation this test just hovered, early in the answer, so
+     the floating Reply button over a later passage lands well clear of it. */
+  // Reply to a passage of the answer (SelectionReply.jsx / quoteReply.js): select text inside
+  // the assistant's answer, the floating "Reply" toolbar shows, and pressing it lands the
+  // passage as a chip on the composer — checked here rather than sent, so this reuses the
+  // answer above instead of spending another real turn on the round-trip.
+  await page.evaluate(() => {
+    const body = document.querySelector('.message-card[data-message-role="assistant"] .markdown-body');
+    const blocks = body.querySelectorAll('p, li, h1, h2, h3');
+    const block = blocks[blocks.length - 1] || body;
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  const selectionToolbar = page.getByRole('toolbar', { name: 'Selection actions' });
+  await expect(selectionToolbar).toBeVisible({ timeout: 5000 });
+  await selectionToolbar.getByRole('button', { name: 'Reply' }).click();
+  const quoteGroup = page.getByRole('group', { name: /^Replying to/ });
+  await expect(quoteGroup).toBeVisible({ timeout: 5000 });
+  await expect(quoteGroup.locator('.composer-quote-text')).toHaveCount(1);
+  await quoteGroup.getByRole('button', { name: 'Remove quote' }).click();
+  await expect(quoteGroup).toBeHidden();
 
   // Per-message actions: copy, regenerate (present only — see cost note below), download, feedback
   // Reads the clipboard directly rather than racing the confirmation toast, which auto-dismisses

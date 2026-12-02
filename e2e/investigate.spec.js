@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { resolve } from 'path';
 
 /**
  * Investigate mode is the same chat flow as ai-chat.spec.js underneath — same response,
@@ -31,16 +32,37 @@ test('Investigate mode reaches an answer, clicking through any clarifying questi
 
   await page.goto('/chat');
 
-  // Investigate is off by default and fixed for the life of the session — turn it on before
-  // the first question, not after.
-  await page.getByTitle('Investigate off').click();
-  await expect(page.getByTitle('Investigate on')).toBeVisible({ timeout: 5000 });
+  /* Investigate is no longer a standalone on/off toggle (the 2026-11-05 effort-level redesign,
+     service/effortLevels.js, folded it into Chat as the Extra/Max effort levels — there is no
+     "Investigate" tab or title any more, only the "Model and effort" chip's Effort submenu).
+     Extra runs the same deep-research pipeline Investigate always did. */
+  await page.getByRole('button', { name: /^Model and effort:/ }).click();
+  await page.getByRole('button', { name: /^Effort/ }).click();
+  await page.getByRole('menuitemradio', { name: /^Extra\b/ }).click();
+  await expect(page.getByRole('button', { name: /Model and effort: .+ · Extra$/ })).toBeVisible({ timeout: 5000 });
+
+  /* Investigate's "+" takes documents only (INVESTIGATE_ATTACH in service/attachments.js,
+     maxImages: 0) — attach one before asking so this same run also exercises that upload path,
+     instead of spending a second 15-minute run just to check it. variant="square" means the
+     button opens the file picker directly, so the hidden input can be filled with no menu to
+     click through first. */
+  await page.locator('[data-testid="attachment-file-input"]').setInputFiles(
+    resolve(process.cwd(), 'e2e/fixtures/attach-sample.txt'),
+  );
+  const chip = page.getByTestId('attachment-chip');
+  await expect(chip).toBeVisible({ timeout: 10000 });
+  await expect(chip.getByText('attach-sample.txt')).toBeVisible();
+  // 'ready' once uploaded; 'error' if the backend refused it — either way, not stuck uploading.
+  await expect(chip).not.toHaveClass(/is-uploading/, { timeout: 15000 });
+  await expect(chip).not.toHaveClass(/is-error/);
 
   const input = page.locator('.llm-searchbar textarea').first();
   await input.fill(withCacheBuster('Does p53 loss cause chemotherapy resistance across cancers, or does it not?'));
   await input.press('Enter');
   // Each conversation now gets its own /chat/<id> URL, so a bare "**/chat" match never lands.
   await page.waitForURL(/\/chat\//);
+  // The question's own bubble carries the file forward (MessageAttachments, AttachmentChips/index.jsx).
+  await expect(page.getByTestId('message-attachments')).toBeVisible({ timeout: 10000 });
 
   /* Poll for whichever shows up next — a clarify round or the final answer — rather than
      checking once for a clarify round and then settling in to wait for the answer. There is
@@ -89,22 +111,25 @@ test('Investigate mode reaches an answer, clicking through any clarifying questi
   }
   expect(answered, 'investigate run produced neither an answer nor a clarify round within the time budget').toBeTruthy();
 
-  // Same shape of check as ai-chat.spec.js from here — the response and its citations.
+  /* The answer's text can land well before the run is actually done — the backend still has
+     to finalize references, citations and the graph query list (LLMAgent/index.jsx's 'answer'
+     vs 'final' stream events), and that finalize step carries no SLA (a 2026-12-01 run was
+     still "Polishing…" with the inline citation numbers not yet inserted a full 30s after the
+     text appeared — a fixed add-on timeout here once took that at face value and failed). A
+     fixed guess would be a second guess layered on top of the run's own budget; reusing what's
+     left of POST_ANSWER_BUDGET_MS instead means a fast answer gets most of it to finalize, and a
+     slow one gets whatever's left — minus a reserve for the graph-card checks still to come, so
+     a slow finalize fails cleanly here instead of running the outer test.setTimeout dry. Same
+     shape of check as ai-chat.spec.js otherwise — the response and its citations. Read fresh at
+     each wait below (not snapshotted once) so the second wait does not re-spend time the first
+     one already used. */
+  const remainingForFinalize = () => Math.max(60000, deadline + POST_ANSWER_BUDGET_MS - Date.now() - 2 * 60 * 1000);
   const citationLinks = response.locator('a[href*="pubmed.ncbi.nlm.nih.gov"]');
-  await expect(citationLinks.first()).toBeVisible({ timeout: 30000 });
+  await expect(citationLinks.first()).toBeVisible({ timeout: remainingForFinalize() });
 
   // The graph belongs to a completed Investigate answer, not to an ordinary answer.
   // Reuse this run rather than spending another research query just to check the card.
-  //
-  // The answer's text can land well before the run is actually done — the backend still has
-  // to finalize references, citations and the graph query list (LLMAgent/index.jsx's 'answer'
-  // vs 'final' stream events), and that finalize step carries no SLA. A fixed add-on timeout
-  // here would be a second guess layered on top of the run's own budget; reusing what's left
-  // of POST_ANSWER_BUDGET_MS instead means a fast answer gets most of it to finalize, and a
-  // slow one gets whatever's left — minus a reserve for the graph-card checks still to come,
-  // so a slow finalize fails cleanly here instead of running the outer test.setTimeout dry.
-  const remainingForFinalize = Math.max(60000, deadline + POST_ANSWER_BUDGET_MS - Date.now() - 2 * 60 * 1000);
-  await expect(page.getByRole('button', { name: 'Copy response', exact: true })).toBeVisible({ timeout: remainingForFinalize });
+  await expect(page.getByRole('button', { name: 'Copy response', exact: true })).toBeVisible({ timeout: remainingForFinalize() });
   const card = page.locator('.ag-card');
   // Text-derived graphs are fetched only when their placeholder enters the viewport.
   const placeholder = response.locator(':scope > span[aria-hidden="true"]').first();
@@ -112,7 +137,36 @@ test('Investigate mode reaches an answer, clicking through any clarifying questi
   await expect(card).toBeAttached({ timeout: 60000 });
   await card.scrollIntoViewIfNeeded();
   await expect(card).toBeVisible({ timeout: 60000 });
-  await expect(card.getByTestId('answer-graph-canvas').locator('canvas').first()).toBeVisible();
+  /* Investigate draws the basic graph (AnswerGraph/index.jsx) today, since ANSWER_GRAPH_V2_ENABLED
+     is !isProductionSite() (config/features.js) and this suite runs against glkb.org. Matching
+     both the basic graph's testid/copy and the answer graph's (AnswerGraphV2.jsx) keeps this
+     working once that flag turns on in production — ZoomControls and LegendToggle below are
+     shared by both, so those checks need no such split. */
+  const graphCanvas = card.locator('[data-testid="answer-graph-canvas"], [data-testid="answer-graph-v2-canvas"]');
+  await expect(graphCanvas.locator('canvas').first()).toBeVisible();
   await expect(card.getByText('Entities', { exact: true })).toBeVisible();
-  await expect(card.getByText('Relationships', { exact: true })).toBeVisible();
+  await expect(card.getByText('Relationships', { exact: true }).or(card.getByText('What the answer says', { exact: true }))).toBeVisible();
+
+  // Zoom in / out / fit (ZoomControls.jsx) — a smoke check that each button is wired to the
+  // graph and none of them throws or detaches the canvas, not a pixel-level zoom assertion.
+  const zoomGroup = card.getByRole('group', { name: 'Zoom' });
+  await expect(zoomGroup).toBeVisible();
+  await zoomGroup.getByRole('button', { name: 'Zoom in' }).click();
+  await zoomGroup.getByRole('button', { name: 'Zoom in' }).click();
+  await zoomGroup.getByRole('button', { name: 'Zoom out' }).click();
+  await zoomGroup.getByRole('button', { name: 'Fit to view' }).click();
+  await expect(graphCanvas.locator('canvas').first()).toBeVisible();
+
+  // Show/hide legend (LegendToggle.jsx) — starts open; toggling hides the legend and flips the
+  // button's label and aria-expanded, then back.
+  const legendToggle = card.getByRole('button', { name: /^(Hide legend|Show legend)$/ });
+  const legend = card.locator('.ag-legend');
+  await expect(legendToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(legend).toBeVisible();
+  await legendToggle.click();
+  await expect(legendToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(legend).toBeHidden();
+  await legendToggle.click();
+  await expect(legendToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(legend).toBeVisible();
 });
