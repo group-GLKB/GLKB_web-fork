@@ -1,0 +1,4 @@
+This is a small plain-text fixture used by investigate.spec.js to exercise Investigate's
+document attachment upload (service/attachments.js: INVESTIGATE_ATTACH, documents only, no
+images). Its content is never read by the test — only that the upload completes and the chip
+and message-bubble attachment render correctly.
