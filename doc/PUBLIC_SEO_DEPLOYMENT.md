@@ -56,3 +56,23 @@ by prerendering. Text claims and pricing policy were not changed in this technic
 
 No new Search Console property, robots permission, GPTBot permission or special AI schema is
 required for this change. CDN crawler restrictions still need separate log/access checks.
+
+## IndexNow (Bing, Yandex, Naver, Seznam; not Google)
+
+`public/bff4c60a48d6d0f79227c55eb1433d2c.txt` is the IndexNow key file. It ships with every build,
+and `check-public.cjs` checks it. The key is public by design: engines fetch this file to confirm
+the site sent the notice. The build never submits anything, and neither do dev or test.
+
+After a production deploy is live, run from any checkout:
+
+```bash
+npm run indexnow                                         # dry run: checks the live key, prints the request
+npm run indexnow -- --submit https://glkb.org/contact    # send only the pages that changed
+npm run indexnow -- --submit                             # send every URL in the live sitemap
+```
+
+The script stops without sending if `https://glkb.org/<key>.txt` is not live, so it cannot run
+before production has the key file. Send changed pages only; resending unchanged URLs on every
+deploy can get submissions throttled. HTTP 200 means accepted, 202 means the key is still being
+verified, 403 means the key file was not found, and 422 means a URL is not on glkb.org.
+No Amplify rule is needed: the `/app.html` fallback only matches paths without a dot.

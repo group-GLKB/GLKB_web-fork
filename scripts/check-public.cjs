@@ -64,4 +64,9 @@ assert.ok(home.includes('/blog/glkb-knowledge-graph'));
 assert.match(fs.readFileSync(path.join(root, 'app.html'), 'utf8'), /noindex, nofollow/);
 assert.equal(redirects.at(-1).target, '/app.html');
 assert.equal(redirects.find(rule => rule.source === '/about').status, '301');
+// IndexNow key file (scripts/indexnow.cjs): shipped as a static file, outside the app fallback rule.
+const { KEY, keyFile } = require('./indexnow.cjs');
+assert.equal(fs.readFileSync(path.join(root, keyFile), 'utf8').trim(), KEY, `IndexNow key file ${keyFile}`);
+assert.ok(!/^[^.]+$/.test(`/${keyFile}`), 'IndexNow key file must not match the /app.html fallback');
+assert.ok(!urls.some(url => url.endsWith(keyFile)), 'IndexNow key file must not be in the sitemap');
 console.log(`Validated ${urls.length} public pages: content, links, unique metadata, canonical, JSON-LD, assets, sitemap and routing.`);
