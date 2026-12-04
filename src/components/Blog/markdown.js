@@ -182,12 +182,32 @@ const takeHero = (segments) => {
     };
 };
 
+const MONTHS = {
+    Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6,
+    Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12,
+};
+
+/**
+ * Front matter's `date: Aug 11, 2026` as `2026-08-11` for JSON-LD's `datePublished`, which
+ * schema.org requires as ISO 8601. A plain string lookup, not `new Date(...)`: that parses in
+ * the local timezone, so the prerender build (server, likely UTC) and a reader's browser could
+ * each round it to a different calendar day.
+ */
+export const toIsoDate = (text) => {
+    const match = /^(\w{3})\w*\s+(\d{1,2}),\s*(\d{4})$/.exec((text || '').trim());
+    if (!match) return null;
+    const [, mon, day, year] = match;
+    const month = MONTHS[mon];
+    return month ? `${year}-${String(month).padStart(2, '0')}-${day.padStart(2, '0')}` : null;
+};
+
 export const parseArticle = (source) => {
     const { meta, body } = parseFrontMatter(source);
     const { title, lede, rest } = takeHero(parseSegments(body));
     return {
         ...meta,
         ...(title ? { title, lede } : {}),
+        ...(meta.date ? { isoDate: toIsoDate(meta.date) } : {}),
         segments: rest,
     };
 };
