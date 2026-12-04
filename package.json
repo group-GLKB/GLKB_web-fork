@@ -53,6 +53,7 @@
     "build": "craco build",
     "postbuild": "node scripts/prerender.cjs && node scripts/check-public.cjs",
     "prerender": "node scripts/prerender.cjs",
+    "indexnow": "node scripts/indexnow.cjs",
     "test": "craco test",
     "eject": "react-scripts eject"
   },

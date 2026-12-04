@@ -1,5 +1,6 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -19,6 +20,9 @@ export const AuthProvider = ({ children }) => {
   // Why the overlay opened, when something asked for it (a guest picking Premium, a guest's
   // monthly allowance used up). Shown above the sign-in options; empty for a plain "Log in".
   const [loginReason, setLoginReason] = useState('');
+  // An invite that paid out on this sign-in: `{ credits }`, shown once as a welcome (Layout).
+  const [referralWelcome, setReferralWelcome] = useState(null);
+  const dismissReferralWelcome = useCallback(() => setReferralWelcome(null), []);
 
   // Check for existing authentication on mount
   useEffect(() => {
@@ -70,6 +74,12 @@ export const AuthProvider = ({ children }) => {
     return result;
   };
 
+  // Only a payout is announced; every other outcome of a sent code is silent by design
+  // (service/referrals.js, parseReferralResult).
+  const noteReferral = (referral) => {
+    if (referral?.applied) setReferralWelcome({ credits: referral.credits });
+  };
+
   // Verify code and login (new email auth)
   const verifyCode = async (email, code) => {
     const result = await AuthService.verifyCode(email, code);
@@ -77,6 +87,7 @@ export const AuthProvider = ({ children }) => {
     if (result.success) {
       setUser(result.user);
       setIsAuthenticated(true);
+      noteReferral(result.referral);
     }
 
     return result;
@@ -89,6 +100,7 @@ export const AuthProvider = ({ children }) => {
     if (result.success) {
       setUser(result.user);
       setIsAuthenticated(true);
+      noteReferral(result.referral);
     }
 
     return result;
@@ -173,7 +185,9 @@ export const AuthProvider = ({ children }) => {
     isLoginModalOpen,
     loginReason,
     openLoginModal,
-    closeLoginModal
+    closeLoginModal,
+    referralWelcome,
+    dismissReferralWelcome
   };
 
   return (

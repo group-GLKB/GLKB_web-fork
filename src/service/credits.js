@@ -3,7 +3,7 @@
  *
  * Two kinds of allowance since the credit system (glkb-backend docs/frontend-credits.md):
  *
- *   signed in  credits — `GET /api/v1/credits/me`: `remaining` (free monthly + purchased) out of
+ *   signed in  credits — `GET /api/v1/credits/me`: `remaining` (free monthly + invite bonus + purchased) out of
  *              `monthly_allowance`. A query costs its tier's price; the cheapest (Standard AI
  *              Chat) is 1, so a balance under 1 can ask nothing.
  *   guest      questions — GUEST_QUESTION_LIMIT (10) per BROWSER, in all, never reset, counted in
@@ -73,6 +73,9 @@ export const parseCredits = (data) => {
         monthlyAllowance: num(data?.monthly_allowance),
         monthlyRemaining: num(data?.monthly_remaining),
         purchasedRemaining: num(data?.purchased_remaining),
+        // Invite bonus left (service/referrals.js). Already inside `remaining`; never expires,
+        // spent after the month's free credits and before purchased ones.
+        bonusRemaining: num(data?.bonus_remaining),
         resetsAt: parseUtc(data?.resets_at),
         accountTier: data?.tier || 'free',
         limitReached: remaining !== null && remaining < 1,
