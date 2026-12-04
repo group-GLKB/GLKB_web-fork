@@ -61,7 +61,6 @@ import {
     Track,
     easeInOut,
     segment,
-    useIdleAutoScroll,
     useMotionAllowed,
     useReveal,
     useScrollProgress,
@@ -106,8 +105,6 @@ const STATEMENT = [
     ['exactly where every answer comes from.', true],
 ];
 const STATEMENT_WORDS = STATEMENT.flatMap(([text, accent]) => text.split(' ').map((word) => [word, accent]));
-// The pin progress at which the last word is fully lit (scoped.css: --p * 1.35 reaches 1), and a little after.
-const STATEMENT_LIT_AT = 0.78;
 
 // The FAQ's two columns: the first half of the questions, then the rest.
 const FAQ_SPLIT = Math.ceil(faqData.length / 2);
@@ -163,11 +160,9 @@ const AboutPage = () => {
         },
     });
     useScrollProgress(statementRef, { mode: 'pin' });
-    // Every word is lit once progress reaches 1 / 1.35 (the CSS's --lit); a reader who stops
-    // part-way is carried there, and no further, so the next scene is theirs to scroll to.
-    useIdleAutoScroll(statementRef, { enabled: motion, stops: [STATEMENT_LIT_AT] });
-    // The hero's screen has finished rising and flattening at 0.8 (--e above).
-    useIdleAutoScroll(heroRef, { enabled: motion, stops: [0.8] });
+    // The opening — the hero and the statement — never scrolls itself: a reader who has just
+    // arrived and nudges the page should not be carried off. Only the step-by-step scenes
+    // further down (ScaleScene, WorkflowScene) play on when the reader stops inside them.
 
     // The screen starts just under the copy, however tall the copy is at this width (it
     // wraps differently per window, and a news line can sit above the title).
