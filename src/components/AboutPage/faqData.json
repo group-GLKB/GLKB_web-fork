@@ -42,12 +42,12 @@
     {
         "id": "more-queries",
         "question": "How can I get more credits?",
-        "answer": "Add funds on your Account page, then use Buy more to turn them into credits whenever you need them. Purchased credits never expire. No subscription is required."
+        "answer": "Add funds on your Account page, then use Buy more to turn them into credits whenever you need them. Purchased credits never expire. No subscription is required. You can also invite friends from your Account page: you both get bonus credits."
     },
     {
         "id": "queries-expire",
         "question": "Do free or purchased credits expire?",
-        "answer": "Unused free credits do not roll over: the monthly allowance resets on the 1st. Purchased credits never expire, and they are spent only after the month's free credits."
+        "answer": "Unused free credits do not roll over: the monthly allowance resets on the 1st. Purchased credits and bonus credits from inviting friends never expire. Credits are spent in this order: the month's free credits, then bonus credits, then purchased credits."
     },
     {
         "id": "commercial-use",

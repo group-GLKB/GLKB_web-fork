@@ -1023,11 +1023,16 @@ a.settings-row-action {
     color: var(--color-brand-primary);
 }
 
-.billing-custom {
+/* The amount: the presets, and under them the custom count once Custom is picked. With the
+   field showing, the dialog's rows close up to 16px (Figma "Buy more 2-5"). */
+.billing-buy.is-custom {
+    gap: var(--space-4);
+}
+
+.billing-choice {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
-    margin-top: calc(var(--space-4) * -1);
+    gap: var(--space-2);
 }
 
 .billing-input {
@@ -1112,7 +1117,7 @@ a.settings-row-action {
     line-height: 18px;
     color: var(--color-text-secondary);
     cursor: pointer;
-    transition: background-color 0.15s ease;
+    transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .billing-btn:hover {
@@ -1128,11 +1133,16 @@ a.settings-row-action {
     background: var(--color-blue-600);
 }
 
-.billing-btn:disabled,
-.billing-btn.is-primary:disabled {
+.billing-btn:disabled {
     background: var(--color-background-normal);
     color: var(--color-grey-400);
     cursor: not-allowed;
+}
+
+/* Purchase while there is nothing it can buy (Figma "Buy more 2", "4", "5"). */
+.billing-btn.is-primary:disabled {
+    background: var(--color-brand-muted);
+    color: var(--color-brand-primary);
 }
 
 .billing-text {
@@ -1171,5 +1181,88 @@ a.settings-row-action {
 
 .billing-email {
     font-weight: 600;
+    color: var(--color-text-secondary);
+}
+
+/* ---------------------------------------------------------------- connected apps (ConnectedApps.jsx)
+   One row per app the reader let use the account, each with Disconnect. */
+.connected-apps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.connected-app {
+    align-items: center;
+}
+
+.connected-app-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.connected-app-when {
+    margin-top: 2px;
+    font-family: 'Geist', sans-serif;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--color-text-tertiary);
+}
+
+.connected-app-when-part {
+    white-space: nowrap;
+}
+
+.billing-btn.is-danger {
+    background: var(--color-red-700);
+    color: var(--color-neutral-white);
+}
+
+.billing-btn.is-danger:hover:not(:disabled) {
+    background: var(--color-red-700);
+    filter: brightness(0.92);
+}
+
+.billing-btn.is-danger:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------- Invite friends */
+.invite-lead {
+    margin: 8px 0 4px;
+    font-family: 'Geist', sans-serif;
+    font-size: 14px;
+    line-height: 22px;
+    color: var(--color-text-secondary);
+}
+
+.invite-link-labels {
+    flex: 1;
+}
+
+/* A URL: wraps anywhere rather than pushing the Copy button off the row. */
+.settings-row-sub.invite-link {
+    margin-top: 4px;
+    white-space: normal;
+    word-break: break-all;
+    color: var(--color-text-primary);
+    font-weight: 500;
+}
+
+.settings-row-sub.invite-code {
+    margin-top: 4px;
+    font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--color-text-primary);
+}
+
+.invite-note {
+    margin: 0;
+    font-family: 'Geist', sans-serif;
+    font-size: 13px;
+    line-height: 20px;
     color: var(--color-text-secondary);
 }

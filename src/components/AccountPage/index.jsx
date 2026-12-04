@@ -26,10 +26,13 @@ import {
 } from '../../service/Tier';
 import { CHAT_HOME_PATH } from '../../config/entryRoutes';
 import { fetchUsage } from '../../service/credits';
-import { ADD_FUNDS_URL } from '../../config/features';
+import { ADD_FUNDS_URL, OAUTH_CONNECT_ENABLED } from '../../config/features';
 import { fetchBalance, fetchBilling, formatUsd } from '../../service/balance';
 import { DEFAULT_CREDITS_PER_USD, fetchTierPricing } from '../../service/serviceTiers';
 import { BillingDialog, BuyMoreDialog, LeavingDialog } from './Billing';
+import ConnectedApps from './ConnectedApps';
+import InvitePanel from './Invite';
+import { fetchMyReferral } from '../../service/referrals';
 import { trackGtagEvent } from '../../utils/gtag';
 import { useAuth } from '../Auth/AuthContext';
 import {
@@ -54,6 +57,8 @@ const setSessionValue = (key, value) => {
 };
 
 const isPhoneViewport = () => window.matchMedia('(max-width: 767px)').matches;
+
+const TABS = ['account', 'invite', 'testing'];
 
 /**
  * "Next reset in 10 days (Dec 1)" (Figma 244:4882). The allowance resets at 00:00 UTC on the
@@ -107,8 +112,28 @@ const AccountPage = () => {
     const [toastMessage, setToastMessage] = useState('');
     const { tierInfo, refreshTierInfo } = useAccountTier(user);
     const [activeTab, setActiveTab] = useState(
-        () => (location.state?.tab === 'testing' ? 'testing' : 'account')
+        () => (TABS.includes(location.state?.tab) ? location.state.tab : 'account')
     );
+
+    /* Invite friends (service/referrals.js): null while loading, false when unreadable. Read on
+       arrival — to know whether invites are on at all — and again each time the tab is opened,
+       so a friend who signed up meanwhile shows. */
+    const [referral, setReferral] = useState(null);
+    useEffect(() => {
+        if (activeTab !== 'invite' && referral !== null) return undefined;
+        let isMounted = true;
+        fetchMyReferral().then((next) => { if (isMounted) setReferral(next || false); });
+        return () => {
+            isMounted = false;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- `referral` only gates the first read
+    }, [activeTab]);
+    // Shown once the server has answered that invites are on: not while invites are paused, and
+    // not against a backend that has no /referrals yet.
+    const showInvite = Boolean(referral && referral.enabled);
+    useEffect(() => {
+        if (referral !== null && !showInvite && activeTab === 'invite') setActiveTab('account');
+    }, [referral, showInvite, activeTab]);
 
     // null until the user picks one; the row renders the default in that case.
     const avatarId = avatarById(user?.avatar_id)?.id ?? null;
@@ -274,6 +299,7 @@ const AccountPage = () => {
     const monthlyRemaining = Math.max(0, Math.min(monthlyAllowance, credits?.monthlyRemaining ?? monthlyAllowance));
     const monthlyUsed = monthlyAllowance - monthlyRemaining;
     const purchasedRemaining = Math.max(0, credits?.purchasedRemaining || 0);
+    const bonusRemaining = Math.max(0, credits?.bonusRemaining || 0);
     const usagePercent = monthlyAllowance > 0 ? Math.min(100, (monthlyUsed / monthlyAllowance) * 100) : 0;
     const usageResetText = credits?.resetsAt ? nextResetText(credits.resetsAt) : '--';
     const normalizedTier = `${tierInfo?.tier || 'free'}`.toLowerCase();
@@ -361,6 +387,21 @@ const AccountPage = () => {
                         </svg>
                         Account
                     </button>
+                    {showInvite ? (
+                        <button
+                            type="button"
+                            className={`settings-nav-item${activeTab === 'invite' ? ' active' : ''}`}
+                            onClick={() => setActiveTab('invite')}
+                        >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <rect x="3" y="8" width="18" height="4" rx="1"></rect>
+                                <path d="M12 8v13"></path>
+                                <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"></path>
+                                <path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"></path>
+                            </svg>
+                            Invite friends
+                        </button>
+                    ) : null}
                     <button
                         type="button"
                         className={`settings-nav-item${activeTab === 'testing' ? ' active' : ''}`}
@@ -400,7 +441,7 @@ const AccountPage = () => {
                                         fontWeight: 600,
                                         color: 'var(--color-text-secondary)',
                                         minHeight: 32,
-                                        minWidth: '50%',
+                                        minWidth: 0,
                                         maxWidth: 'none',
                                         flex: 1,
                                         padding: '12px 0',
@@ -411,6 +452,7 @@ const AccountPage = () => {
                                 }}
                             >
                                 <Tab value="account" label="Account" />
+                                {showInvite ? <Tab value="invite" label="Invite" /> : null}
                                 <Tab value="testing" label="Upgrade with Code" />
                             </Tabs>
                         </div>
@@ -535,6 +577,20 @@ const AccountPage = () => {
                                     </div>
                                 </div>
 
+                                {/* Invite bonus: spent after the month's free credits and before
+                                    purchased ones; never expires. Shown once there is some. */}
+                                {bonusRemaining > 0 ? (
+                                    <div className="settings-row settings-row-figure">
+                                        <span className="settings-row-labels">
+                                            <span className="settings-row-label">Bonus Credits</span>
+                                            <span className="settings-figure">
+                                                {bonusRemaining.toLocaleString('en-US')} available
+                                            </span>
+                                        </span>
+                                        <span className="settings-row-chip">Never expire</span>
+                                    </div>
+                                ) : null}
+
                                 {ADD_FUNDS_URL ? (
                                     <div className={`settings-row${purchasedRemaining > 0 ? ' settings-row-figure' : ''}`}>
                                         <span className="settings-row-labels">
@@ -552,6 +608,26 @@ const AccountPage = () => {
                                             onClick={() => { trackGtagEvent('credits_buy_click', { source: 'account_page' }); setDialog('buy'); }}
                                         >
                                             Buy more
+                                        </button>
+                                    </div>
+                                ) : null}
+
+                                {showInvite ? (
+                                    <div className="settings-row">
+                                        <span className="settings-row-labels">
+                                            <span className="settings-row-label">Invite Friends</span>
+                                            {referral?.inviterCredits ? (
+                                                <span className="settings-row-sub settings-row-sub-wrap">
+                                                    Earn {referral.inviterCredits.toLocaleString('en-US')} credits for each friend who joins
+                                                </span>
+                                            ) : null}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            className="settings-row-action"
+                                            onClick={() => { trackGtagEvent('invite_open_click', { source: 'account_page' }); setActiveTab('invite'); }}
+                                        >
+                                            Invite
                                         </button>
                                     </div>
                                 ) : null}
@@ -581,6 +657,9 @@ const AccountPage = () => {
                                     </div>
                                 ) : null}
 
+                                {/* Outside apps the reader let use the account (OAuthConsent), off on glkb.org. */}
+                                {OAUTH_CONNECT_ENABLED ? <ConnectedApps onDisconnected={setToastMessage} /> : null}
+
                                 <h2 className="settings-title">System</h2>
 
                                 <div className="settings-row">
@@ -596,6 +675,11 @@ const AccountPage = () => {
                                         Learn more
                                     </button>
                                 </div>
+                            </>
+                        ) : activeTab === 'invite' ? (
+                            <>
+                                <h2 className="settings-title settings-title-first">Invite friends</h2>
+                                <InvitePanel referral={referral} onToast={setToastMessage} />
                             </>
                         ) : (
                             <>
@@ -801,7 +885,7 @@ const AccountPage = () => {
 
             {dialog === 'buy' && (
                 <BuyMoreDialog
-                    balanceUsd={balance?.balanceUsd ?? 0}
+                    balanceUsd={balance?.balanceUsd ?? null}
                     creditsPerUsd={creditsPerUsd}
                     onClose={closeDialog}
                     onPurchased={onPurchased}
