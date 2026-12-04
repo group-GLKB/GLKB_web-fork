@@ -246,7 +246,7 @@ const AboutPage = () => {
 
     return (
         <>
-            <PublicPageSeo title="GLKB: Genomic Literature Knowledge Base" description="GLKB synthesizes biomedical literature into structured, evidence-backed answers. Every claim links directly to its source paper." />
+            <PublicPageSeo title="GLKB: Genomic Literature Knowledge Base" description="GLKB synthesizes biomedical literature into structured, evidence-backed answers. Every claim links directly to its source paper." faqs={faqData} />
 
             <div className={`about-page${motion ? ' about-page--motion' : ''}`} ref={pageRef}>
                 <SiteNav active="home" onGetStarted={handleGetStarted} />
