@@ -147,18 +147,48 @@ it('refuses a custom count that is not a whole number, and a purchase the balanc
     fireEvent.click(screen.getByRole('button', { name: 'Buy more' }));
     const dialog = screen.getByRole('dialog', { name: 'Buy more credits' });
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Custom' }));
+    // Nothing chosen yet: no total, and the balance as it stands (Figma "Buy more 2").
     expect(dialog).toHaveTextContent('Total: —');
-    const input = within(dialog).getByRole('textbox', { name: 'Number of credits' });
-    fireEvent.change(input, { target: { value: 'abc' } });
-    expect(dialog).toHaveTextContent('Please enter a valid number.');
+    expect(dialog).toHaveTextContent('You have $100.00.');
     expect(within(dialog).getByRole('button', { name: 'Purchase' })).toBeDisabled();
+    const input = within(dialog).getByRole('textbox', { name: 'Number of credits' });
+    expect(input).not.toHaveAttribute('aria-invalid');
+    // Not a number: said in red beside the total, the field outlined in red ("Buy more 4").
+    fireEvent.change(input, { target: { value: 'abc' } });
+    expect(dialog).toHaveTextContent('Total: —');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Please enter a valid number.');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveClass('is-invalid');
+    expect(within(dialog).getByRole('button', { name: 'Purchase' })).toBeDisabled();
+    // A count the balance covers ("Buy more 3").
     fireEvent.change(input, { target: { value: '200' } });
     expect(dialog).toHaveTextContent('Total: $20.00');
+    expect(dialog).toHaveTextContent('You’ll have $80.00 left.');
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(input).not.toHaveClass('is-invalid');
     expect(within(dialog).getByRole('button', { name: 'Purchase' })).toBeEnabled();
+    // More than it covers: the total still shows, the field turns red ("Buy more 5").
     fireEvent.change(input, { target: { value: '1500' } });
-    expect(dialog).toHaveTextContent('Insufficient funds.');
+    expect(dialog).toHaveTextContent('Total: $150.00');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Insufficient funds.');
+    expect(input).toHaveClass('is-invalid');
     expect(within(dialog).getByRole('button', { name: 'Purchase' })).toBeDisabled();
     expect(mockMoney.exchanges).toHaveLength(0);
+});
+
+it('says nothing about a balance it could not read, and lets the server refuse a short one', async () => {
+    mockMoney.balance = null;
+    mockMoney.exchangeResult = { ok: false, code: 'INSUFFICIENT_BALANCE', message: 'Balance too low', maxCredits: 0 };
+    renderPage();
+    await waitFor(() => expect(screen.getByText('Monthly Credits')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Buy more' }));
+    const dialog = screen.getByRole('dialog', { name: 'Buy more credits' });
+    expect(dialog).toHaveTextContent('Total: $10.00');
+    expect(dialog).not.toHaveTextContent(/You(’ll)? have/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Purchase' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Insufficient funds.');
+    expect(mockMoney.exchanges).toHaveLength(1);
+    expect(screen.getByRole('dialog', { name: 'Buy more credits' })).toBeInTheDocument();
 });
 
 it('opens Buy more on arrival from the chat’s Buy credits link', async () => {

@@ -885,7 +885,7 @@ const AccountPage = () => {
 
             {dialog === 'buy' && (
                 <BuyMoreDialog
-                    balanceUsd={balance?.balanceUsd ?? 0}
+                    balanceUsd={balance?.balanceUsd ?? null}
                     creditsPerUsd={creditsPerUsd}
                     onClose={closeDialog}
                     onPurchased={onPurchased}
