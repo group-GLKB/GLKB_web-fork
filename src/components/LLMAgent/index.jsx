@@ -36,7 +36,6 @@ import {
   ExpandMore as ExpandMoreIcon,
   ForumOutlined as ForumOutlinedIcon,
   ScienceOutlined as ScienceOutlinedIcon,
-  Star as StarIcon,
 } from '@mui/icons-material';
 import {
   Alert,
@@ -114,7 +113,7 @@ import { ReactComponent as ReferenceIcon } from '../../img/llm/reference.svg';
 import { ReactComponent as ReplayIcon } from '../../img/llm/replay.svg';
 import { ReactComponent as ThumbsUpDownIcon } from '../../img/llm/thumbs_up_down.svg';
 import { CHAT_HOME_PATH, CHAT_NEW_PATH } from '../../config/entryRoutes';
-import { submitChatFeedback } from '../../service/Feedback';
+import FeedbackDialog from './FeedbackDialog';
 import {
   LLMAgentService,
   PHASE_PERCENT_FLOOR,
@@ -1961,11 +1960,13 @@ const MessageCard = React.memo(function MessageCard({
                                         style={{ width: '16px', height: '16px', display: 'block', color: 'var(--color-grey-400)' }}
                                     />
                                 </IconButton>}
-                                {!isLoading && (
+                                {/* A guest's answers are not saved, so there is nothing to rate. */}
+                                {!isLoading && !isGuest && (
                                     <IconButton
                                         size="small"
-                                        onClick={onOpenFeedback}
+                                        onClick={() => onOpenFeedback(message.messageId ?? message.id)}
                                         title="Share feedback"
+                                        aria-label="Share feedback"
                                     >
                                         <ThumbsUpDownIcon style={{ width: '16px', height: '16px', display: 'block', color: 'var(--color-grey-400)' }} />
                                     </IconButton>
@@ -2190,10 +2191,8 @@ function LLMAgent({ isRouteActive = true }) {
         () => (getStoredProcessingFlag() || getStoredIncompleteFlag())
             && !initialRunSnapshotRef.current?.sessionId
     );
-    const [feedbackOpen, setFeedbackOpen] = useState(false);
-    const [feedbackRating, setFeedbackRating] = useState(0);
-    const [feedbackText, setFeedbackText] = useState('');
-    const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+    // The answer the feedback dialog is open on: {historyId, messageId}, or null when closed.
+    const [feedbackTarget, setFeedbackTarget] = useState(null);
     const [feedbackSuccessOpen, setFeedbackSuccessOpen] = useState(false);
     const [feedbackSuccessText, setFeedbackSuccessText] = useState('Feedback submitted.');
     const [isEditingChatTitle, setIsEditingChatTitle] = useState(false);
@@ -6881,71 +6880,26 @@ function LLMAgent({ isRouteActive = true }) {
         setCiteDialogOpen(true);
     };
 
-    const handleOpenFeedback = () => {
-        setFeedbackRating(0);
-        setFeedbackText('');
-        setFeedbackOpen(true);
-    };
-
-    const handleCloseFeedback = () => {
-        setFeedbackOpen(false);
-        setFeedbackRating(0);
-        setFeedbackText('');
-        setFeedbackSubmitting(false);
-    };
-
-    const handleSubmitFeedback = async () => {
-        if (!Number.isInteger(feedbackRating) || feedbackRating < 1 || feedbackRating > 5) {
-            message.error('Please select a rating from 1 to 5 stars.');
-            return;
-        }
-
+    /* The feedback button under an answer passes the answer's row id (the `Saved` frame's
+       `messageId`, or the stored message's `id`): feedback is per answer, and only a named
+       answer can earn the comment reward (FeedbackDialog). */
+    const handleOpenFeedback = (messageId) => {
         const historyId = activeConversationIdRef.current || activeConversationId;
         if (!historyId) {
-            message.error('Unable to submit feedback: conversation hid is missing.');
+            message.error('Open a saved conversation to leave feedback.');
             return;
         }
+        setFeedbackTarget({ historyId, messageId: messageId ?? null });
+    };
 
-        try {
-            setFeedbackSubmitting(true);
-            const submittedSessionId = String(historyId);
-            const response = await submitChatFeedback({
-                sessionId: submittedSessionId,
-                rating: feedbackRating,
-                feedback: feedbackText.trim(),
-            });
+    const handleCloseFeedback = () => setFeedbackTarget(null);
 
-            if (response?.ok !== true) {
-                throw new Error(response?.message || 'Feedback submission failed.');
-            }
-
-            if (typeof response?.message === 'string' && /not\s*found/i.test(response.message)) {
-                throw new Error('Conversation not found for current user.');
-            }
-
-            const updatedHint = response?.updated ? ' Existing feedback was updated.' : '';
-            setFeedbackSuccessText(`${response?.message || 'Feedback submitted'}${updatedHint}`.trim());
-            setFeedbackSuccessOpen(true);
-            handleCloseFeedback();
-        } catch (error) {
-            const backendDetail = error.response?.data?.detail || error.response?.data?.message || error.message;
-            const submittedSessionId = String(historyId);
-            const normalizedDetail = typeof backendDetail === 'string' ? backendDetail.trim() : '';
-            const isRouteNotFound = error.response?.status === 404
-                && /^not\s+found$/i.test(normalizedDetail || '');
-            const isConversationNotFound =
-                /conversation\s+not\s+found|session[_\s-]*id.*not\s+exist|belongs\s+to\s+a\s+different\s+user/i
-                    .test(normalizedDetail || '');
-
-            if (isRouteNotFound) {
-                message.error(`Feedback API endpoint not found. session_id=${submittedSessionId}. Please verify backend route deployment.`);
-            } else if (isConversationNotFound) {
-                message.error(`Conversation not found for current user (session_id=${submittedSessionId}). Please reopen this chat and try again.`);
-            } else {
-                message.error((normalizedDetail || 'Failed to submit feedback. Please try again.'));
-            }
-            setFeedbackSubmitting(false);
-        }
+    const handleFeedbackSubmitted = ({ text, creditsGranted }) => {
+        setFeedbackTarget(null);
+        setFeedbackSuccessText(text);
+        setFeedbackSuccessOpen(true);
+        // The reward is bonus credits: the balance shown in the composer and the header moves.
+        if (creditsGranted > 0) fetchUsage({ isAuthenticated: true });
     };
 
     const handleCloseFeedbackSuccess = (_, reason) => {
@@ -8057,144 +8011,13 @@ function LLMAgent({ isRouteActive = true }) {
 
             <CreditDialog notice={creditDialog} onClose={() => setCreditDialog(null)} source="chat_page" />
 
-            <Dialog
-                open={feedbackOpen}
+            <FeedbackDialog
+                open={Boolean(feedbackTarget)}
+                historyId={feedbackTarget?.historyId}
+                messageId={feedbackTarget?.messageId}
                 onClose={handleCloseFeedback}
-                fullWidth
-                maxWidth={false}
-                PaperProps={{
-                    sx: {
-                        width: '100%',
-                        maxWidth: '512px',
-                        borderRadius: '16px',
-                        boxShadow: '0 0 10px rgba(0, 0, 0, 0.1)',
-                    },
-                }}
-            >
-                <Box sx={{ p: '40px', display: 'flex', flexDirection: 'column', gap: '28px' }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <Typography
-                            sx={{
-                                fontFamily: 'DM Sans, sans-serif',
-                                fontSize: '24px',
-                                fontWeight: '700 !important',
-                                lineHeight: 1.3,
-                                color: 'var(--color-text-secondary)',
-                            }}
-                        >
-                            Share your feedback
-                        </Typography>
-                        <IconButton onClick={handleCloseFeedback} aria-label="Close feedback dialog">
-                            <ClearIcon sx={{ color: 'var(--color-text-tertiary)' }} />
-                        </IconButton>
-                    </Box>
-
-                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                        <Typography
-                            sx={{
-                                fontFamily: 'DM Sans, sans-serif',
-                                fontSize: '16px',
-                                fontWeight: '400 !important',
-                                lineHeight: 1.5,
-                                color: 'var(--color-text-secondary)',
-                            }}
-                        >
-                            Your feedback helps us improve GLKB.
-                        </Typography>
-
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                            {[1, 2, 3, 4, 5].map((star) => (
-                                <IconButton
-                                    key={star}
-                                    onClick={() => setFeedbackRating(star)}
-                                    sx={{ p: 0, width: '40px', height: '40px' }}
-                                    aria-label={`Rate ${star} star${star > 1 ? 's' : ''}`}
-                                >
-                                    <StarIcon
-                                        sx={{
-                                            fontSize: 32,
-                                            color: feedbackRating >= star ? '#F5AF18' : 'var(--color-grey-200)',
-                                        }}
-                                    />
-                                </IconButton>
-                            ))}
-                        </Box>
-
-                        <TextField
-                            multiline
-                            minRows={4}
-                            value={feedbackText}
-                            onChange={(event) => setFeedbackText(event.target.value)}
-                            placeholder="What did you think of this response?  (optional)"
-                            fullWidth
-                            sx={{
-                                '& .MuiOutlinedInput-root': {
-                                    borderRadius: '8px',
-                                    fontFamily: 'DM Sans, sans-serif',
-                                    fontSize: '16px',
-                                    fontWeight: '400 !important',
-                                    color: 'var(--color-text-secondary)',
-                                    '& fieldset': {
-                                        borderColor: 'var(--color-grey-400)',
-                                    },
-                                },
-                                '& .MuiInputBase-input::placeholder': {
-                                    color: 'var(--color-grey-400)',
-                                    opacity: 1,
-                                },
-                            }}
-                        />
-                    </Box>
-
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '28px' }}>
-                        <MuiButton
-                            onClick={handleCloseFeedback}
-                            sx={{
-                                borderRadius: '8px',
-                                border: '1px solid var(--color-border-strong)',
-                                color: 'var(--color-text-secondary)',
-                                backgroundColor: 'var(--color-background-surface)',
-                                textTransform: 'none',
-                                fontFamily: 'DM Sans, sans-serif',
-                                fontSize: '16px',
-                                fontWeight: '400 !important',
-                                lineHeight: 1.3,
-                                px: '16px',
-                                py: '8px',
-                                minWidth: '96px',
-                            }}
-                        >
-                            Cancel
-                        </MuiButton>
-                        <MuiButton
-                            onClick={handleSubmitFeedback}
-                            disabled={feedbackSubmitting || feedbackRating < 1}
-                            sx={{
-                                borderRadius: '8px',
-                                backgroundColor: 'var(--color-brand-primary)',
-                                color: 'var(--color-neutral-white)',
-                                textTransform: 'none',
-                                fontFamily: 'DM Sans, sans-serif',
-                                fontSize: '16px',
-                                fontWeight: '400 !important',
-                                lineHeight: 1.3,
-                                px: '16px',
-                                py: '8px',
-                                minWidth: '170px',
-                                '&:hover': {
-                                    backgroundColor: 'var(--color-blue-600)',
-                                },
-                                '&.Mui-disabled': {
-                                    backgroundColor: 'var(--color-blue-200)',
-                                    color: 'var(--color-neutral-white)',
-                                },
-                            }}
-                        >
-                            {feedbackSubmitting ? 'Submitting...' : 'Submit feedback'}
-                        </MuiButton>
-                    </Box>
-                </Box>
-            </Dialog>
+                onSubmitted={handleFeedbackSubmitted}
+            />
 
             <div className="llm-page">
                 <Grid className="llm-grid" container sx={{ width: "100%" }}>
