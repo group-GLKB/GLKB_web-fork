@@ -31,7 +31,7 @@ import {
   Typography,
 } from '@mui/material';
 
-import { ADD_FUNDS_URL, SHOW_API_DOCS } from '../../config/features';
+import { ADD_FUNDS_URL, isProductionSite, SHOW_API_DOCS } from '../../config/features';
 import { trackGtagEvent } from '../../utils/gtag';
 import { useAuth } from '../Auth/AuthContext';
 import { ReactComponent as AddFundsIcon } from '../../img/api/add_funds.svg';
@@ -366,7 +366,9 @@ const ApiPage = () => {
     };
 
     const handleAddFundsClick = () => {
-        trackGtagEvent('add_funds_click', { source: 'api_page' });
+        if (isProductionSite()) {
+            trackGtagEvent('add_funds_click', { source: 'api_page' });
+        }
         setLeavingOpen(true);
     };
 
