@@ -1097,6 +1097,143 @@
     }
 }
 
+/* The floating "Anything off in this answer?" card (FeedbackNudge, 2026-12-10). It hangs off the
+   composer exactly like the clarify panel above (same inset at each breakpoint), so it stays in
+   view while the transcript scrolls; the card itself is narrower and centred. The two never
+   show together: the card waits for the run to end. */
+.feedback-float {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 8px);
+    z-index: 5;
+    padding: 0 56px;
+    pointer-events: none;
+}
+
+@media (max-width: 767px) {
+    .feedback-float { padding: 0 24px; }
+}
+
+@media (min-width: 981px) {
+    /* Unlike the clarify panel, no pull-back over the composer's 24px top padding: the composer
+       (`.chat-header`) is a flex item with z-index 10, so it paints over anything of ours that
+       reaches into it — the card lost its bottom 16px. Raising the card instead would cover the
+       composer's upward menus. So it sits 8px above the composer's box. */
+    .chat-container .feedback-float {
+        padding: 0;
+        width: calc(100% - 48px);
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+    }
+}
+
+.feedback-nudge {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 12px 8px 12px 16px;
+    border-radius: 16px;
+    background: var(--color-background-surface, #FFFFFF);
+    box-shadow: inset 0 0 0 1px var(--color-brand-muted, #D6E4FF), 0 12px 32px rgba(12, 16, 24, 0.12);
+    font-family: 'DM Sans', sans-serif;
+    animation: feedback-nudge-in 220ms ease-out;
+}
+
+@keyframes feedback-nudge-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .feedback-nudge { animation: none; }
+}
+
+.feedback-nudge-icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--color-brand-soft, #EAF1FF);
+    color: var(--color-brand-primary);
+}
+
+.feedback-nudge-icon svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+    color: inherit;
+}
+
+.feedback-nudge-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.feedback-nudge-text p {
+    margin: 0;
+}
+
+.feedback-nudge-title {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--color-text-primary);
+}
+
+.feedback-nudge-body {
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--color-text-secondary);
+}
+
+.feedback-nudge-cta {
+    flex: none;
+    height: 36px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--color-brand-primary);
+    color: var(--color-neutral-white, #FFFFFF);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.feedback-nudge-cta:hover,
+.feedback-nudge-cta:focus-visible {
+    background: var(--color-blue-600, #1D4ED8);
+}
+
+.feedback-nudge .feedback-nudge-close {
+    flex: none;
+    align-self: flex-start;
+    color: var(--color-text-tertiary);
+}
+
+/* A phone: the text takes the row, the button goes under it (the close stays top right). */
+@media (max-width: 767px) {
+    .feedback-nudge {
+        flex-wrap: wrap;
+        align-items: flex-start;
+        padding: 12px 8px 12px 12px;
+        gap: 8px 12px;
+    }
+    /* the basis fills the first row, so the button wraps to the second */
+    .feedback-nudge-text { flex: 1 1 calc(100% - 100px); }
+    .feedback-nudge .feedback-nudge-close { order: 3; }
+    .feedback-nudge-cta { order: 4; margin-left: 48px; }
+}
+
 /* inline spacing belongs to the inline placement it no longer has */
 .clarify-float .clarify-panel {
     margin: 0;
@@ -1982,6 +2119,49 @@
     color: var(--color-text-tertiary, #5E6E87);
     white-space: nowrap;
     user-select: none;
+}
+
+/* The feedback button under an answer (2026-12-10): a labelled pill rather than the bare
+   thumbs icon, which the owner found easy to miss. The latest answer adds what a comment on
+   it earns ("+5 credits") while it can still earn it. */
+.message-action-row .answer-feedback-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--color-border-default, #E5E9F0);
+    border-radius: 999px;
+    background: var(--color-background-surface, #FFFFFF);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.message-action-row .answer-feedback-button svg {
+    width: 16px;
+    height: 16px;
+    display: block;
+    color: inherit;
+}
+
+.message-action-row .answer-feedback-button:hover,
+.message-action-row .answer-feedback-button:focus-visible {
+    border-color: var(--color-brand-primary);
+    color: var(--color-brand-primary);
+}
+
+.message-action-row .answer-feedback-credits {
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: var(--color-brand-soft, #EAF1FF);
+    color: var(--color-brand-primary);
+    font-size: 12px;
+    font-weight: 600;
 }
 
 /* Figma 45:2243 — the citation is a 16px square holding the number alone, in

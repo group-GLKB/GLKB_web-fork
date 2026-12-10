@@ -34,8 +34,8 @@ import {
   Close as CloseIcon,
   EditNote as EditNoteIcon,
   ExpandMore as ExpandMoreIcon,
+  ForumOutlined as ForumOutlinedIcon,
   ScienceOutlined as ScienceOutlinedIcon,
-  Star as StarIcon,
 } from '@mui/icons-material';
 import {
   Alert,
@@ -79,6 +79,7 @@ import ClarifyPanel, { getClarificationQuestionKey } from './ClarifyPanel';
 import SearchLimitNotice from './SearchLimitNotice';
 import { BuiltOnEarlierNote, FullInvestigationOffer } from './FollowupRouteNotice';
 import SelectionReply from './SelectionReply';
+import SideChatPanel from './SideChatPanel';
 import { addQuote, clipQuote, withQuotes } from './quoteReply';
 import {
     investigateAttachmentsFor,
@@ -112,7 +113,9 @@ import { ReactComponent as ReferenceIcon } from '../../img/llm/reference.svg';
 import { ReactComponent as ReplayIcon } from '../../img/llm/replay.svg';
 import { ReactComponent as ThumbsUpDownIcon } from '../../img/llm/thumbs_up_down.svg';
 import { CHAT_HOME_PATH, CHAT_NEW_PATH } from '../../config/entryRoutes';
-import { submitChatFeedback } from '../../service/Feedback';
+import FeedbackDialog from './FeedbackDialog';
+import FeedbackNudge, { dismissNudge, isNudgeDismissed } from './FeedbackNudge';
+import { canEarnReward, fetchFeedbackReward } from '../../service/Feedback';
 import {
   LLMAgentService,
   PHASE_PERCENT_FLOOR,
@@ -152,7 +155,13 @@ import {
   toggleConversationBookmark,
 } from '../../utils/conversationBookmarks';
 import { createQuerySubmitSuccessTracker, trackGtagEvent } from '../../utils/gtag';
-import { CREDITS_PURCHASE_URL, INVESTIGATE_ENABLED } from '../../config/features';
+import { CREDITS_PURCHASE_URL, INVESTIGATE_ENABLED, SIDE_CHAT_ENABLED } from '../../config/features';
+import {
+    isSideChatShortcut,
+    runProgressLines,
+    sideChatContext,
+    sideChatShortcutLabel,
+} from '../../service/sideChat';
 import {
     effortForRequest,
     effortForTurn,
@@ -183,6 +192,7 @@ import {
 } from '../../service/notifications';
 import {
     effectiveTier,
+    fetchTierPricing,
     getTierPref,
     GUEST_TIER,
     setTierPref,
@@ -1096,6 +1106,9 @@ const MessageCard = React.memo(function MessageCard({
     save,
     downloadConversation,
     onOpenFeedback,
+    /* Credits a comment on THIS answer earns, shown on its feedback button (only the latest
+       answer is asked about; 0 hides the figure). */
+    feedbackCredits = 0,
     interactionLocked = false,
     conversationId,
     answerReady = false,
@@ -1952,14 +1965,22 @@ const MessageCard = React.memo(function MessageCard({
                                         style={{ width: '16px', height: '16px', display: 'block', color: 'var(--color-grey-400)' }}
                                     />
                                 </IconButton>}
-                                {!isLoading && (
-                                    <IconButton
-                                        size="small"
-                                        onClick={onOpenFeedback}
-                                        title="Share feedback"
+                                {/* A guest's answers are not saved, so there is nothing to rate.
+                                    A labelled button, not a bare icon: the owner found the icon
+                                    easy to miss (2026-12-10). */}
+                                {!isLoading && !isGuest && (
+                                    <button
+                                        type="button"
+                                        className="answer-feedback-button"
+                                        onClick={() => onOpenFeedback(message.messageId ?? message.id)}
+                                        title="Share feedback on this answer"
                                     >
-                                        <ThumbsUpDownIcon style={{ width: '16px', height: '16px', display: 'block', color: 'var(--color-grey-400)' }} />
-                                    </IconButton>
+                                        <ThumbsUpDownIcon aria-hidden="true" />
+                                        <span>Feedback</span>
+                                        {feedbackCredits > 0 ? (
+                                            <span className="answer-feedback-credits">+{feedbackCredits} credits</span>
+                                        ) : null}
+                                    </button>
                                 )}
                                 {/* The level this answer ran at, once more than Medium and Extra
                                     are on offer (or the answer ran at another one). */}
@@ -2181,10 +2202,12 @@ function LLMAgent({ isRouteActive = true }) {
         () => (getStoredProcessingFlag() || getStoredIncompleteFlag())
             && !initialRunSnapshotRef.current?.sessionId
     );
-    const [feedbackOpen, setFeedbackOpen] = useState(false);
-    const [feedbackRating, setFeedbackRating] = useState(0);
-    const [feedbackText, setFeedbackText] = useState('');
-    const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+    // The answer the feedback dialog is open on: {historyId, messageId}, or null when closed.
+    const [feedbackTarget, setFeedbackTarget] = useState(null);
+    /* The latest answer's reward terms when a comment on it can still earn credits
+       ({...terms, historyId, messageId}), and whether the floating card offering it is up. */
+    const [feedbackOffer, setFeedbackOffer] = useState(null);
+    const [feedbackNudgeOpen, setFeedbackNudgeOpen] = useState(false);
     const [feedbackSuccessOpen, setFeedbackSuccessOpen] = useState(false);
     const [feedbackSuccessText, setFeedbackSuccessText] = useState('Feedback submitted.');
     const [isEditingChatTitle, setIsEditingChatTitle] = useState(false);
@@ -2645,6 +2668,34 @@ function LLMAgent({ isRouteActive = true }) {
        code (utils/refusals.js); what is left here is asking them to sign in when they reach
        for more. */
     const isGuest = !authLoading && !isAuthenticated;
+
+    /* The floating "Anything off in this answer?" card (FeedbackNudge) and the "+N credits" on
+       the latest answer's feedback button: once that answer has settled in a saved
+       conversation, ask the backend whether a comment on it can still earn credits. A beat
+       after it settles, so the card does not jump in while the reader starts reading. */
+    const latestChatMessage = chatHistory.length ? chatHistory[chatHistory.length - 1] : null;
+    const latestAnswerId = latestChatMessage?.role === 'assistant' && latestChatMessage.content
+        ? Number(latestChatMessage.messageId ?? latestChatMessage.id) || null
+        : null;
+    useEffect(() => {
+        setFeedbackOffer(null);
+        setFeedbackNudgeOpen(false);
+        if (!isAuthenticated || isLoading || !activeConversationId || !latestAnswerId) return undefined;
+        let live = true;
+        const historyId = activeConversationId;
+        const timer = setTimeout(() => {
+            fetchFeedbackReward({ historyId, messageId: latestAnswerId }).then((terms) => {
+                if (!live || !canEarnReward(terms) || terms.existing) return;
+                setFeedbackOffer({ ...terms, historyId, messageId: latestAnswerId });
+                setFeedbackNudgeOpen(!isNudgeDismissed(historyId));
+            });
+        }, 1200);
+        return () => {
+            live = false;
+            clearTimeout(timer);
+        };
+    }, [isAuthenticated, isLoading, activeConversationId, latestAnswerId]);
+
     const requireSignIn = useCallback((reason) => {
         openLoginModal(typeof reason === 'string' ? reason : undefined);
     }, [openLoginModal]);
@@ -6699,6 +6750,10 @@ function LLMAgent({ isRouteActive = true }) {
                 save={stableSave}
                 downloadConversation={stableDownload}
                 onOpenFeedback={stableOpenFeedback}
+                feedbackCredits={index === lastIndex && feedbackOffer
+                    && feedbackOffer.messageId === Number(message.messageId ?? message.id)
+                    ? feedbackOffer.instantCredits
+                    : 0}
                 showReloadPrompt={showReloadPrompt}
                 onReloadLatest={stableReloadLatest}
                 onStop={handleStopStreaming}
@@ -6872,71 +6927,39 @@ function LLMAgent({ isRouteActive = true }) {
         setCiteDialogOpen(true);
     };
 
-    const handleOpenFeedback = () => {
-        setFeedbackRating(0);
-        setFeedbackText('');
-        setFeedbackOpen(true);
-    };
-
-    const handleCloseFeedback = () => {
-        setFeedbackOpen(false);
-        setFeedbackRating(0);
-        setFeedbackText('');
-        setFeedbackSubmitting(false);
-    };
-
-    const handleSubmitFeedback = async () => {
-        if (!Number.isInteger(feedbackRating) || feedbackRating < 1 || feedbackRating > 5) {
-            message.error('Please select a rating from 1 to 5 stars.');
-            return;
-        }
-
+    /* The feedback button under an answer passes the answer's row id (the `Saved` frame's
+       `messageId`, or the stored message's `id`): feedback is per answer, and only a named
+       answer can earn the comment reward (FeedbackDialog). */
+    const handleOpenFeedback = (messageId) => {
         const historyId = activeConversationIdRef.current || activeConversationId;
         if (!historyId) {
-            message.error('Unable to submit feedback: conversation hid is missing.');
+            message.error('Open a saved conversation to leave feedback.');
             return;
         }
+        setFeedbackTarget({ historyId, messageId: messageId ?? null });
+    };
 
-        try {
-            setFeedbackSubmitting(true);
-            const submittedSessionId = String(historyId);
-            const response = await submitChatFeedback({
-                sessionId: submittedSessionId,
-                rating: feedbackRating,
-                feedback: feedbackText.trim(),
-            });
+    const handleCloseFeedback = () => setFeedbackTarget(null);
 
-            if (response?.ok !== true) {
-                throw new Error(response?.message || 'Feedback submission failed.');
-            }
+    const handleOpenFeedbackFromNudge = () => {
+        setFeedbackNudgeOpen(false);
+        if (feedbackOffer) handleOpenFeedback(feedbackOffer.messageId);
+    };
 
-            if (typeof response?.message === 'string' && /not\s*found/i.test(response.message)) {
-                throw new Error('Conversation not found for current user.');
-            }
+    const handleDismissFeedbackNudge = () => {
+        setFeedbackNudgeOpen(false);
+        dismissNudge(feedbackOffer?.historyId);
+    };
 
-            const updatedHint = response?.updated ? ' Existing feedback was updated.' : '';
-            setFeedbackSuccessText(`${response?.message || 'Feedback submitted'}${updatedHint}`.trim());
-            setFeedbackSuccessOpen(true);
-            handleCloseFeedback();
-        } catch (error) {
-            const backendDetail = error.response?.data?.detail || error.response?.data?.message || error.message;
-            const submittedSessionId = String(historyId);
-            const normalizedDetail = typeof backendDetail === 'string' ? backendDetail.trim() : '';
-            const isRouteNotFound = error.response?.status === 404
-                && /^not\s+found$/i.test(normalizedDetail || '');
-            const isConversationNotFound =
-                /conversation\s+not\s+found|session[_\s-]*id.*not\s+exist|belongs\s+to\s+a\s+different\s+user/i
-                    .test(normalizedDetail || '');
-
-            if (isRouteNotFound) {
-                message.error(`Feedback API endpoint not found. session_id=${submittedSessionId}. Please verify backend route deployment.`);
-            } else if (isConversationNotFound) {
-                message.error(`Conversation not found for current user (session_id=${submittedSessionId}). Please reopen this chat and try again.`);
-            } else {
-                message.error((normalizedDetail || 'Failed to submit feedback. Please try again.'));
-            }
-            setFeedbackSubmitting(false);
-        }
+    const handleFeedbackSubmitted = ({ text, creditsGranted }) => {
+        setFeedbackTarget(null);
+        // Sent: neither the card nor the "+N credits" on the button applies to it any more.
+        setFeedbackOffer(null);
+        setFeedbackNudgeOpen(false);
+        setFeedbackSuccessText(text);
+        setFeedbackSuccessOpen(true);
+        // The reward is bonus credits: the balance shown in the composer and the header moves.
+        if (creditsGranted > 0) fetchUsage({ isAuthenticated: true });
     };
 
     const handleCloseFeedbackSuccess = (_, reason) => {
@@ -7149,6 +7172,111 @@ function LLMAgent({ isRouteActive = true }) {
             setReplyQuotes([]);
         }
     }, [activeConversationId]);
+
+    /* ---- The side chat (SideChatPanel.jsx, service/sideChat.js; 2026-11-20) ----
+       A quick question about this conversation, answered beside it and never saved. Offered off
+       glkb.org (SIDE_CHAT_ENABLED) when the backend's pricing says it is on (`side_chat`), to a
+       guest only when it says guests may, and only once there is a conversation to ask about. */
+    const [sideChatOpen, setSideChatOpen] = useState(false);
+    const [sideChatSeed, setSideChatSeed] = useState(null);
+    const [sideChatPricing, setSideChatPricing] = useState(null);
+    useEffect(() => {
+        if (!SIDE_CHAT_ENABLED) return undefined;
+        let live = true;
+        fetchTierPricing().then((pricing) => {
+            if (live) setSideChatPricing(pricing || null);
+        }).catch(() => {});
+        return () => { live = false; };
+    }, []);
+    const sideChatAvailable = SIDE_CHAT_ENABLED
+        && Boolean(sideChatPricing?.sideChat?.enabled)
+        && (!isGuest || Boolean(sideChatPricing?.sideChat?.guest))
+        && chatHistory.length > 0;
+    const sideChatAvailableRef = useRef(sideChatAvailable);
+    sideChatAvailableRef.current = sideChatAvailable;
+    const sideChatShown = sideChatOpen && sideChatAvailable;
+    // The conversation's own model: the composer's tier, as the main chat sends it (a guest's
+    // Premium falls back to the guest tier there too).
+    const sideChatTier = effectiveTier(serviceTier, { isGuest }) || sideChatPricing?.defaultTier || '';
+    const sideChatPrice = sideChatPricing?.sideChat?.prices?.[sideChatTier] ?? null;
+    const sideChatRunning = Boolean(isViewingRunningConversation && isProcessing);
+    /* What the side chat sees, read when a question is sent (never on every streamed token): the
+       conversation on screen, and the running turn with its progress lines. */
+    const sideChatContextRef = useRef(() => ({}));
+    sideChatContextRef.current = () => sideChatContext({
+        messages: chatHistory,
+        historyId: activeConversationIdRef.current || activeConversationId,
+        isGuest,
+        running: sideChatRunning,
+        progress: sideChatRunning
+            ? runProgressLines({
+                groups: streamingGroups,
+                current: investigateDetail?.label || streamingStepName,
+            })
+            : [],
+    });
+    const getSideChatContext = useCallback(() => sideChatContextRef.current(), []);
+    const openSideChat = useCallback((source = 'button') => {
+        if (!sideChatAvailableRef.current) return;
+        trackGtagEvent('side_chat_open', { source });
+        setSideChatOpen(true);
+    }, []);
+    const closeSideChat = useCallback(() => {
+        setSideChatOpen(false);
+        setSideChatSeed(null);
+    }, []);
+    const sideChatOpenRef = useRef(sideChatOpen);
+    sideChatOpenRef.current = sideChatOpen;
+    const toggleSideChat = useCallback((source = 'button') => {
+        if (sideChatOpenRef.current) closeSideChat();
+        else openSideChat(source);
+    }, [closeSideChat, openSideChat]);
+    /* "Ask in side chat" over a selection in an answer: the panel opens with the passage quoted. */
+    const handleAskSideChat = useCallback((text) => {
+        const quote = clipQuote(text);
+        if (!quote) return;
+        setSideChatSeed({ quote, at: Date.now() });
+        openSideChat('selection');
+    }, [openSideChat]);
+    // ⌘; / Ctrl+; opens and closes it, as in Claude Code.
+    useEffect(() => {
+        if (!isRouteActive || !SIDE_CHAT_ENABLED) return undefined;
+        const onKeyDown = (event) => {
+            if (!isSideChatShortcut(event) || !sideChatAvailableRef.current) return;
+            event.preventDefault();
+            toggleSideChat('shortcut');
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isRouteActive, toggleSideChat]);
+    /* A side chat is about the conversation it was opened on: opening another closes it (and
+       throws its thread away). A thread that has only just been given its id (null → id) is
+       still the same conversation. */
+    const sideChatConversationRef = useRef(activeConversationId);
+    useEffect(() => {
+        const previous = sideChatConversationRef.current;
+        sideChatConversationRef.current = activeConversationId;
+        if (previous != null && String(previous) !== String(activeConversationId ?? '')) {
+            closeSideChat();
+        }
+    }, [activeConversationId, closeSideChat]);
+    useEffect(() => {
+        if (!chatHistory.length) closeSideChat();
+    }, [chatHistory.length, closeSideChat]);
+    const handleSideChatSettled = useCallback((frame) => {
+        // A guest's allowance, or a Stop, moves the balance without a frame saying by how much.
+        if (!frame?.credits) refreshTierStatus();
+    }, [refreshTierStatus]);
+    const sideChatPanelProps = {
+        getContext: getSideChatContext,
+        serviceTier: sideChatTier,
+        price: sideChatPrice,
+        mainRunning: sideChatRunning,
+        seed: sideChatSeed,
+        onClose: closeSideChat,
+        onRequireSignIn: requireSignIn,
+        onSettled: handleSideChatSettled,
+    };
 
     const removeQueuedPrompt = useCallback((entry) => {
         if (!entry?.id) return;
@@ -7943,144 +8071,13 @@ function LLMAgent({ isRouteActive = true }) {
 
             <CreditDialog notice={creditDialog} onClose={() => setCreditDialog(null)} source="chat_page" />
 
-            <Dialog
-                open={feedbackOpen}
+            <FeedbackDialog
+                open={Boolean(feedbackTarget)}
+                historyId={feedbackTarget?.historyId}
+                messageId={feedbackTarget?.messageId}
                 onClose={handleCloseFeedback}
-                fullWidth
-                maxWidth={false}
-                PaperProps={{
-                    sx: {
-                        width: '100%',
-                        maxWidth: '512px',
-                        borderRadius: '16px',
-                        boxShadow: '0 0 10px rgba(0, 0, 0, 0.1)',
-                    },
-                }}
-            >
-                <Box sx={{ p: '40px', display: 'flex', flexDirection: 'column', gap: '28px' }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <Typography
-                            sx={{
-                                fontFamily: 'DM Sans, sans-serif',
-                                fontSize: '24px',
-                                fontWeight: '700 !important',
-                                lineHeight: 1.3,
-                                color: 'var(--color-text-secondary)',
-                            }}
-                        >
-                            Share your feedback
-                        </Typography>
-                        <IconButton onClick={handleCloseFeedback} aria-label="Close feedback dialog">
-                            <ClearIcon sx={{ color: 'var(--color-text-tertiary)' }} />
-                        </IconButton>
-                    </Box>
-
-                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                        <Typography
-                            sx={{
-                                fontFamily: 'DM Sans, sans-serif',
-                                fontSize: '16px',
-                                fontWeight: '400 !important',
-                                lineHeight: 1.5,
-                                color: 'var(--color-text-secondary)',
-                            }}
-                        >
-                            Your feedback helps us improve GLKB.
-                        </Typography>
-
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                            {[1, 2, 3, 4, 5].map((star) => (
-                                <IconButton
-                                    key={star}
-                                    onClick={() => setFeedbackRating(star)}
-                                    sx={{ p: 0, width: '40px', height: '40px' }}
-                                    aria-label={`Rate ${star} star${star > 1 ? 's' : ''}`}
-                                >
-                                    <StarIcon
-                                        sx={{
-                                            fontSize: 32,
-                                            color: feedbackRating >= star ? '#F5AF18' : 'var(--color-grey-200)',
-                                        }}
-                                    />
-                                </IconButton>
-                            ))}
-                        </Box>
-
-                        <TextField
-                            multiline
-                            minRows={4}
-                            value={feedbackText}
-                            onChange={(event) => setFeedbackText(event.target.value)}
-                            placeholder="What did you think of this response?  (optional)"
-                            fullWidth
-                            sx={{
-                                '& .MuiOutlinedInput-root': {
-                                    borderRadius: '8px',
-                                    fontFamily: 'DM Sans, sans-serif',
-                                    fontSize: '16px',
-                                    fontWeight: '400 !important',
-                                    color: 'var(--color-text-secondary)',
-                                    '& fieldset': {
-                                        borderColor: 'var(--color-grey-400)',
-                                    },
-                                },
-                                '& .MuiInputBase-input::placeholder': {
-                                    color: 'var(--color-grey-400)',
-                                    opacity: 1,
-                                },
-                            }}
-                        />
-                    </Box>
-
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '28px' }}>
-                        <MuiButton
-                            onClick={handleCloseFeedback}
-                            sx={{
-                                borderRadius: '8px',
-                                border: '1px solid var(--color-border-strong)',
-                                color: 'var(--color-text-secondary)',
-                                backgroundColor: 'var(--color-background-surface)',
-                                textTransform: 'none',
-                                fontFamily: 'DM Sans, sans-serif',
-                                fontSize: '16px',
-                                fontWeight: '400 !important',
-                                lineHeight: 1.3,
-                                px: '16px',
-                                py: '8px',
-                                minWidth: '96px',
-                            }}
-                        >
-                            Cancel
-                        </MuiButton>
-                        <MuiButton
-                            onClick={handleSubmitFeedback}
-                            disabled={feedbackSubmitting || feedbackRating < 1}
-                            sx={{
-                                borderRadius: '8px',
-                                backgroundColor: 'var(--color-brand-primary)',
-                                color: 'var(--color-neutral-white)',
-                                textTransform: 'none',
-                                fontFamily: 'DM Sans, sans-serif',
-                                fontSize: '16px',
-                                fontWeight: '400 !important',
-                                lineHeight: 1.3,
-                                px: '16px',
-                                py: '8px',
-                                minWidth: '170px',
-                                '&:hover': {
-                                    backgroundColor: 'var(--color-blue-600)',
-                                },
-                                '&.Mui-disabled': {
-                                    backgroundColor: 'var(--color-blue-200)',
-                                    color: 'var(--color-neutral-white)',
-                                },
-                            }}
-                        >
-                            {feedbackSubmitting ? 'Submitting...' : 'Submit feedback'}
-                        </MuiButton>
-                    </Box>
-                </Box>
-            </Dialog>
+                onSubmitted={handleFeedbackSubmitted}
+            />
 
             <div className="llm-page">
                 <Grid className="llm-grid" container sx={{ width: "100%" }}>
@@ -8105,7 +8102,7 @@ function LLMAgent({ isRouteActive = true }) {
                                             <Box
                                                 className="llm-column"
                                                 sx={{
-                                                    flex: useMobileReferencesDrawer || isReferencesCollapsed
+                                                    flex: useMobileReferencesDrawer || isReferencesCollapsed || sideChatShown
                                                         ? '1 1 auto'
                                                         : `0 0 ${leftPaneWidth}%`,
                                                     minWidth: useMobileReferencesDrawer ? 0 : `${LEFT_MIN_PX}px`,
@@ -8164,18 +8161,42 @@ function LLMAgent({ isRouteActive = true }) {
                                                                 )}
                                                             </IconButton>
                                                         </Box>
-                                                        {(useMobileReferencesDrawer || isReferencesCollapsed) && (
+                                                        <Box className="llm-header-actions">
+                                                        {/* The side chat (Codex's "Open Side Chat"): top right
+                                                            of a conversation, beside References. */}
+                                                        {sideChatAvailable && (
+                                                            <MuiButton
+                                                                className={`llm-header-side-chat${useMobileReferencesDrawer ? ' mobile' : ''}${sideChatShown ? ' active' : ''}`}
+                                                                onClick={() => toggleSideChat('button')}
+                                                                startIcon={<ForumOutlinedIcon />}
+                                                                aria-pressed={sideChatShown}
+                                                                aria-keyshortcuts="Meta+; Control+;"
+                                                                aria-label={useMobileReferencesDrawer ? 'Side chat' : undefined}
+                                                                title={`Side chat (${sideChatShortcutLabel()}): ask about this conversation without adding to it`}
+                                                            >
+                                                                {useMobileReferencesDrawer ? null : 'Side chat'}
+                                                            </MuiButton>
+                                                        )}
+                                                        {(useMobileReferencesDrawer || isReferencesCollapsed || sideChatShown) && (
                                                             <MuiButton
                                                                 className={`llm-header-references-toggle${useMobileReferencesDrawer ? ' mobile' : ''}`}
                                                                 onClick={useMobileReferencesDrawer
-                                                                    ? () => setIsMobileReferencesDrawerOpen(true) : expandReferences}
+                                                                    ? () => setIsMobileReferencesDrawerOpen(true)
+                                                                    : () => {
+                                                                        // The right pane holds one of the two.
+                                                                        closeSideChat();
+                                                                        expandReferences();
+                                                                    }}
                                                                 startIcon={useMobileReferencesDrawer ? undefined : <ReferenceIcon />}
                                                                 aria-haspopup={useMobileReferencesDrawer ? 'dialog' : undefined}
-                                                                aria-expanded={useMobileReferencesDrawer ? isMobileReferencesDrawerOpen : !isReferencesCollapsed}
+                                                                aria-expanded={useMobileReferencesDrawer
+                                                                    ? isMobileReferencesDrawerOpen
+                                                                    : (!isReferencesCollapsed && !sideChatShown)}
                                                             >
                                                                 References
                                                             </MuiButton>
                                                         )}
+                                                        </Box>
                                                     </Box>
 
                                                     <div ref={messagesContainerRef} className="messages-container">
@@ -8213,6 +8234,7 @@ function LLMAgent({ isRouteActive = true }) {
                                                     <SelectionReply
                                                         containerRef={messagesContainerRef}
                                                         onReply={handleSelectionReply}
+                                                        onAskSideChat={sideChatAvailable ? handleAskSideChat : undefined}
                                                         touch={isPhoneDevice}
                                                     />
                                                     {isConversationLoading && loadingConversationId && (
@@ -8300,6 +8322,15 @@ function LLMAgent({ isRouteActive = true }) {
                                                         go on, so it belongs where the answer is typed
                                                         and must not scroll away with the transcript. */}
                                                     <div className="composer-dock">
+                                                        {feedbackNudgeOpen && feedbackOffer && !feedbackTarget
+                                                            && !isLoading
+                                                            && String(feedbackOffer.historyId) === String(activeConversationId) && (
+                                                            <FeedbackNudge
+                                                                terms={feedbackOffer}
+                                                                onOpen={handleOpenFeedbackFromNudge}
+                                                                onDismiss={handleDismissFeedbackNudge}
+                                                            />
+                                                        )}
                                                         {isViewingRunningConversation && pendingClarification && (
                                                             <div className="clarify-float">
                                                                 <ClarifyPanel
@@ -8363,7 +8394,14 @@ function LLMAgent({ isRouteActive = true }) {
                                                     </div>
                                                 </div>
                                             </Box>
-                                            {!useMobileReferencesDrawer && !isReferencesCollapsed && (
+                                            {/* The side chat takes the right pane while it is open
+                                                (References come back when it closes). */}
+                                            {!useMobileReferencesDrawer && sideChatShown && (
+                                                <div className="side-chat-column-wrap">
+                                                    <SideChatPanel {...sideChatPanelProps} variant="column" />
+                                                </div>
+                                            )}
+                                            {!useMobileReferencesDrawer && !isReferencesCollapsed && !sideChatShown && (
                                                 <>
                                                     <div className="llm-split-divider" onMouseDown={handleSplitMouseDown}>
                                                         {isDraggingSplit && (
@@ -8508,6 +8546,20 @@ function LLMAgent({ isRouteActive = true }) {
                                                 </>
                                             )}
                                         </Box>
+                                        {/* The side chat on a phone: a bottom sheet over the
+                                            thread. Closing it (✕, Esc, the backdrop) drops it. */}
+                                        {useMobileReferencesDrawer && (
+                                            <Drawer
+                                                anchor="bottom"
+                                                open={sideChatShown}
+                                                onClose={closeSideChat}
+                                                PaperProps={{ className: 'side-chat-drawer-paper', role: 'dialog', 'aria-label': 'Side chat' }}
+                                            >
+                                                {sideChatShown && (
+                                                    <SideChatPanel {...sideChatPanelProps} variant="sheet" />
+                                                )}
+                                            </Drawer>
+                                        )}
                                         {useMobileReferencesDrawer && (
                                             <Drawer
                                                 anchor="bottom"

@@ -23,6 +23,7 @@ import { ABOUT_PATH, CHAT_HOME_PATH, isConversationPath } from '../../config/ent
 import { isRunActive } from '../../service/activeRun';
 import { trackGtagEvent } from '../../utils/gtag';
 import LoginModal from '../Auth/LoginModal';
+import ReferralNotices from '../Referral/ReferralNotices';
 import PersistentAgentSurface from './PersistentAgentSurface';
 import NavBarWhite from '../Units/NavBarWhite';
 
@@ -37,9 +38,11 @@ const getPageTitleByPath = (pathname) => {
     if (pathname === CHAT_HOME_PATH || isConversationPath(pathname)) return 'AI Chat | GLKB';
     if (pathname.startsWith('/api-page')) return 'API | GLKB';
     if (pathname.startsWith('/account')) return 'Settings | GLKB';
+    if (pathname.startsWith('/admin/feedback')) return 'Feedback review | GLKB';
     if (pathname.startsWith('/privacy')) return 'Privacy Policy | GLKB';
     if (pathname.startsWith('/terms')) return 'Terms of Service | GLKB';
     if (pathname.replace(/\/+$/, '') === '/contact') return 'Contact Us | GLKB';
+    if (pathname.replace(/\/+$/, '') === '/cite') return 'GLKB Cite for Mac | GLKB';
     if (pathname.startsWith('/blog')) return 'Our Blog | GLKB';
     if (pathname.startsWith('/search')) return 'Search | GLKB';
     if (pathname.startsWith('/history')) return 'History | GLKB';
@@ -57,7 +60,8 @@ const AppLayout = () => {
     // About is the landing page at `/` (/about only redirects there)
     const isAboutPage = location.pathname === '/' || location.pathname.startsWith('/about');
     const isBlogPage = location.pathname.startsWith('/blog');
-    const isContactPage = location.pathname.replace(/\/+$/, '') === '/contact';
+    // Contact and the GLKB Cite download page: marketing pages with the site's own nav and footer.
+    const isContactPage = ['/contact', '/cite'].includes(location.pathname.replace(/\/+$/, ''));
     // the legal notices stand on their own, as About and the blog do
     const isLegalPage = location.pathname.startsWith('/privacy')
         || location.pathname.startsWith('/terms');
@@ -188,6 +192,8 @@ const AppLayout = () => {
             </div>
             {/* Sign-in lives in an overlay so it can appear over any page. */}
             <LoginModal />
+            {/* An invite link's banner and the welcome after it pays out, on any page. */}
+            <ReferralNotices />
         </>
     );
 };

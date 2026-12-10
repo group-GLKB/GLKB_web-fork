@@ -6,6 +6,8 @@ const GUEST_ALLOWED_ENDPOINT_PREFIXES = [
   '/api/v1/tier/guest-me',
   '/api/v1/new-llm-agent/stream',
   '/api/v1/new-llm-agent/chat',
+  // The side chat (2026-11-20) answers guests too, at Low's price from their credits.
+  '/api/v1/new-llm-agent/side-chat',
   // Guest mode (reopened 2026-10-03): the tier picker reads the public prices. Investigate (and
   // its clarification) is signed-in only since 2026-10-09, but stays listed so a guest gets the
   // backend's 403 GUEST_LOGIN_REQUIRED — which opens the sign-in overlay — not a 401 redirect.
@@ -14,6 +16,8 @@ const GUEST_ALLOWED_ENDPOINT_PREFIXES = [
   '/api/v1/credits/pricing',
   // Public bibliographic records: the "Cite this paper" dialog opens for guests too.
   '/api/v1/citation',
+  // An invite link's check, made by signed-out visitors on arrival (service/referrals.js).
+  '/api/v1/referrals/codes',
 ];
 
 const normalizeRequestUrl = (url = '') => {
@@ -109,9 +113,12 @@ axios.interceptors.response.use(
       localStorage.removeItem('token_type');
       localStorage.removeItem('user');
       
-      // Only redirect if not already on login/signup page
-      if (!window.location.pathname.includes('/login') && 
-          !window.location.pathname.includes('/signup')) {
+      // Only redirect if not already on login/signup page, nor on a page that signs the reader in
+      // itself and has to keep its own address (the consent page at /oauth/authorize, whose
+      // `?request=` would be lost on /login).
+      if (!window.location.pathname.includes('/login') &&
+          !window.location.pathname.includes('/signup') &&
+          !window.location.pathname.startsWith('/oauth/')) {
         window.location.href = '/login';
       }
     }

@@ -29,7 +29,8 @@ export const parseCreditCount = (text) => {
 
 const centsOf = (usd) => Math.round(usd * 100);
 
-function Dialog({ title, onClose, className = '', children, labelId }) {
+/** The Account page's dialog frame: Escape and the backdrop close it, focus moves into it. */
+export function Dialog({ title, onClose, className = '', children, labelId }) {
     const ref = useRef(null);
     useEffect(() => {
         const onKey = (event) => { if (event.key === 'Escape') onClose(); };
@@ -62,6 +63,24 @@ function Dialog({ title, onClose, className = '', children, labelId }) {
     );
 }
 
+/**
+ * The line under the amount, right of the total (Figma "Buy more 1-5"): what the balance will be,
+ * or what it is while no amount is chosen; in red, why Purchase is off. One line, one message.
+ */
+const hintFor = ({ customInvalid, insufficient, error, priced, balanceKnown, balanceUsd }) => {
+    if (customInvalid) return { text: 'Please enter a valid number.', isError: true };
+    if (insufficient) return { text: 'Insufficient funds.', isError: true };
+    if (error) return { text: error, isError: true };
+    if (priced && priced.leftUsd !== null) return { text: `You’ll have ${formatUsd(priced.leftUsd)} left.`, isError: false };
+    if (!priced && balanceKnown) return { text: `You have ${formatUsd(balanceUsd)}.`, isError: false };
+    return null;
+};
+
+/**
+ * `balanceUsd` null means not known yet (the page is still loading it, e.g. on arrival from the
+ * chat's Buy credits link): nothing is said about it and the server decides — it answers
+ * INSUFFICIENT_BALANCE (402) when the balance is short.
+ */
 export function BuyMoreDialog({ balanceUsd, creditsPerUsd, onClose, onPurchased }) {
     const [choice, setChoice] = useState(BUY_PRESETS[0]);
     const [customText, setCustomText] = useState('');
@@ -74,13 +93,18 @@ export function BuyMoreDialog({ balanceUsd, creditsPerUsd, onClose, onPurchased 
     const isCustom = choice === CUSTOM;
     const credits = isCustom ? parseCreditCount(customText) : choice;
     const customInvalid = isCustom && customText.trim() !== '' && credits === null;
+    const balanceKnown = Number.isFinite(balanceUsd);
     const priced = useMemo(() => {
         if (!credits || !creditsPerUsd) return null;
         const totalCents = Math.ceil((credits * 100) / creditsPerUsd);
-        return { totalUsd: totalCents / 100, leftUsd: (centsOf(balanceUsd || 0) - totalCents) / 100 };
-    }, [credits, creditsPerUsd, balanceUsd]);
-    const insufficient = Boolean(priced) && priced.leftUsd < 0;
+        return {
+            totalUsd: totalCents / 100,
+            leftUsd: balanceKnown ? (centsOf(balanceUsd) - totalCents) / 100 : null,
+        };
+    }, [credits, creditsPerUsd, balanceUsd, balanceKnown]);
+    const insufficient = Boolean(priced) && priced.leftUsd !== null && priced.leftUsd < 0;
     const canBuy = Boolean(priced) && !insufficient && !submitting;
+    const hint = hintFor({ customInvalid, insufficient, error, priced, balanceKnown, balanceUsd });
 
     useEffect(() => { if (isCustom) customRef.current?.focus(); }, [isCustom]);
 
@@ -105,47 +129,54 @@ export function BuyMoreDialog({ balanceUsd, creditsPerUsd, onClose, onPurchased 
     };
 
     return (
-        <Dialog title="Buy more credits" onClose={onClose} labelId="buy-more-title" className="billing-buy">
-            <div className="billing-segments" role="radiogroup" aria-label="How many credits">
-                {[...BUY_PRESETS, CUSTOM].map((value) => (
-                    <button
-                        key={value}
-                        type="button"
-                        role="radio"
-                        aria-checked={choice === value}
-                        className={`billing-segment${choice === value ? ' is-active' : ''}`}
-                        onClick={() => pick(value)}
-                    >
-                        {value === CUSTOM ? 'Custom' : value.toLocaleString('en-US')}
-                    </button>
-                ))}
-            </div>
-            {isCustom && (
-                <div className="billing-custom">
+        <Dialog
+            title="Buy more credits"
+            onClose={onClose}
+            labelId="buy-more-title"
+            className={`billing-buy${isCustom ? ' is-custom' : ''}`}
+        >
+            <div className="billing-choice">
+                <div className="billing-segments" role="radiogroup" aria-label="How many credits">
+                    {[...BUY_PRESETS, CUSTOM].map((value) => (
+                        <button
+                            key={value}
+                            type="button"
+                            role="radio"
+                            aria-checked={choice === value}
+                            className={`billing-segment${choice === value ? ' is-active' : ''}`}
+                            onClick={() => pick(value)}
+                        >
+                            {value === CUSTOM ? 'Custom' : value.toLocaleString('en-US')}
+                        </button>
+                    ))}
+                </div>
+                {isCustom && (
                     <input
                         ref={customRef}
-                        className={`billing-input${customInvalid ? ' is-invalid' : ''}`}
+                        className={`billing-input${hint?.isError ? ' is-invalid' : ''}`}
                         inputMode="numeric"
                         placeholder="Enter number of credits"
                         aria-label="Number of credits"
-                        aria-invalid={customInvalid || undefined}
-                        aria-describedby={customInvalid ? 'buy-more-invalid' : undefined}
+                        aria-invalid={hint?.isError || undefined}
+                        aria-describedby="buy-more-hint"
                         value={customText}
                         onChange={(event) => { setCustomText(event.target.value); setError(''); requestId.current = newRequestId(); }}
                         onKeyDown={(event) => { if (event.key === 'Enter') purchase(); }}
                     />
-                    {customInvalid && (
-                        <p className="billing-field-error" id="buy-more-invalid">Please enter a valid number.</p>
-                    )}
-                </div>
-            )}
+                )}
+            </div>
             <div className="billing-total-row">
                 <span className="billing-total">Total: {priced ? formatUsd(priced.totalUsd) : '—'}</span>
-                {priced && (insufficient
-                    ? <span className="billing-left is-short" role="alert">Insufficient funds.</span>
-                    : <span className="billing-left">You’ll have {formatUsd(priced.leftUsd)} left.</span>)}
+                {hint && (
+                    <span
+                        id="buy-more-hint"
+                        className={`billing-left${hint.isError ? ' is-short' : ''}`}
+                        role={hint.isError ? 'alert' : undefined}
+                    >
+                        {hint.text}
+                    </span>
+                )}
             </div>
-            {error && !insufficient && <p className="billing-field-error" role="alert">{error}</p>}
             <div className="billing-rule" />
             <div className="billing-actions">
                 <button type="button" className="billing-btn" onClick={onClose}>Cancel</button>

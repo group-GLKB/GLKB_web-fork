@@ -9,7 +9,9 @@ import React, {
 import { FcGoogle } from 'react-icons/fc';
 import { useNavigate } from 'react-router-dom';
 
+import useInviteCode from '../../Referral/useInviteCode';
 import { useAuth } from '../AuthContext';
+import { safeReturnTo } from '../returnTo';
 
 const GOOGLE_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 let googleScriptPromise;
@@ -47,8 +49,12 @@ const loadGoogleIdentityScript = () => {
 /**
  * Sign-in overlay. Rendered once near the app root and opened from anywhere via
  * `openLoginModal()` so the user never loses the page they were on.
+ *
+ * `returnTo`: a page outside the app layout that mounts its own overlay (the consent page an
+ * outside app sends the reader to) names its address here, so signing in with an emailed code
+ * comes back to it from `/verify-code` instead of going on to the chat (see ../returnTo.js).
  */
-const LoginModal = () => {
+const LoginModal = ({ returnTo = '' } = {}) => {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState(false);
@@ -67,6 +73,8 @@ const LoginModal = () => {
   const googleInitializedRef = useRef(false);
   const googleButtonRef = useRef(null);
   const googleClientId = process.env.GOOGLE_CLIENT_ID || process.env.REACT_APP_GOOGLE_CLIENT_ID;
+  // Optional invite code, for a friend sent the code instead of the link (../../Referral).
+  const invite = useInviteCode(isLoginModalOpen);
 
   useEffect(() => {
     if (!isLoginModalOpen) return undefined;
@@ -108,6 +116,8 @@ const LoginModal = () => {
     if (oauthLoading) return;
 
     setError('');
+    // Start the check now; the Google pop-up takes longer than it does.
+    invite.settle();
 
     if (!googleClientId) {
       setError('Google login is not configured.');
@@ -200,11 +210,14 @@ const LoginModal = () => {
     setLoading(true);
     setError('');
 
+    // The code is sent at /verify-code; have it checked (and the cookie planted) before then.
+    await invite.settle();
     const result = await login(email);
 
     if (result.success) {
       closeLoginModal();
-      navigate('/verify-code', { state: { email } });
+      const back = safeReturnTo(returnTo);
+      navigate('/verify-code', { state: back ? { email, returnTo: back } : { email } });
     } else {
       setError(result.message);
     }
@@ -285,6 +298,42 @@ const LoginModal = () => {
             {loading ? 'Sending...' : 'Continue'}
           </button>
         </form>
+
+        <div className="invite-code">
+          {invite.open ? (
+            <>
+              <label className="invite-code-label" htmlFor="login-invite-code">
+                Invite code <span>(optional)</span>
+              </label>
+              <input
+                id="login-invite-code"
+                type="text"
+                className="login-input invite-code-input"
+                placeholder="e.g. K3XA9QPM"
+                value={invite.code}
+                onChange={(e) => invite.onChange(e.target.value)}
+                onBlur={invite.onBlur}
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                maxLength={32}
+                aria-describedby="login-invite-code-hint"
+              />
+              <div id="login-invite-code-hint" className={`invite-code-hint is-${invite.status}`} aria-live="polite">
+                {invite.status === 'checking' && 'Checking…'}
+                {invite.status === 'valid' && (Number.isFinite(invite.credits)
+                  ? `You'll get ${invite.credits.toLocaleString('en-US')} bonus credits when you sign up.`
+                  : "You'll get bonus credits when you sign up.")}
+                {invite.status === 'stored' && 'Invite code applied.'}
+                {invite.status === 'invalid' && "This invite code isn't valid. You can still sign in."}
+              </div>
+            </>
+          ) : (
+            <button type="button" className="invite-code-toggle" onClick={() => invite.setOpen(true)}>
+              Have an invite code?
+            </button>
+          )}
+        </div>
 
         <div className="privacy-text">
           By continuing, you agree to our <a href="/terms">Terms and Conditions</a> and <a href="/privacy">Privacy Policy</a>.

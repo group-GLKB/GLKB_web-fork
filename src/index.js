@@ -28,7 +28,7 @@ import {
   hasSeenAbout,
   shouldEnterChat,
 } from './config/entryRoutes';
-import { LITERATURE_REVIEW_ENABLED, SHOW_API_DOCS } from './config/features';
+import { LITERATURE_REVIEW_ENABLED, OAUTH_CONNECT_ENABLED, SHOW_API_DOCS } from './config/features';
 import { canonicalUrlFor, isIndexablePath, normalizeSeoPath } from './config/publicSeo';
 
 /* Everything past the landing page and the chat is fetched when it is asked for.
@@ -45,10 +45,13 @@ import { canonicalUrlFor, isIndexablePath, normalizeSeoPath } from './config/pub
  */
 const AboutPage = React.lazy(() => import('./components/AboutPage'));
 const ContactPage = React.lazy(() => import('./components/ContactPage'));
+const CitePage = React.lazy(() => import('./components/CitePage'));
 const BlogPost = React.lazy(() => import('./components/Blog/BlogPost'));
 const PrivacyPolicy = React.lazy(() => import('./components/PrivacyPolicy'));
 const TermsOfService = React.lazy(() => import('./components/TermsOfService'));
 const AccountPage = React.lazy(() => import('./components/AccountPage'));
+// The team's review of readers' feedback; the backend lets only operators read it.
+const FeedbackAdmin = React.lazy(() => import('./components/FeedbackAdmin'));
 const ApiDocsPage = React.lazy(() => import('./components/ApiDocs'));
 const ApiPage = React.lazy(() => import('./components/ApiPage'));
 const LiteratureReview = React.lazy(() => import('./components/LiteratureReview'));
@@ -62,6 +65,7 @@ const ResultPage = React.lazy(() => import('./components/ResultPage'));
 const GraphViewer = React.lazy(() => import('./components/GraphViewer'));
 const AnswerGraphDemo = React.lazy(() => import('./components/AnswerGraph/Demo'));
 const TestAuth = React.lazy(() => import('./components/TestAuth'));
+const OAuthConsent = React.lazy(() => import('./components/OAuthConsent'));
 
 const RESIZE_OBSERVER_NOISE = [
     'ResizeObserver loop limit exceeded',
@@ -199,6 +203,13 @@ function AppWithRoutes() {
                 ) : (
                     <Route path="/api-docs/*" element={<Navigate to="/" replace />} />
                 )}
+                {/* An outside app (Claude, ChatGPT) asking to use the reader's account: glkb-backend's
+                    /oauth/authorize sends the browser here. Standalone, like sign-in; off on
+                    glkb.org for now (config/features.js OAUTH_CONNECT_ENABLED). */}
+                <Route
+                    path="/oauth/authorize"
+                    element={OAUTH_CONNECT_ENABLED ? <OAuthConsent /> : <Navigate to="/" replace />}
+                />
                 <Route element={<AppLayout />}>
                     <Route path='/search' element={<ResultPage />} />
                     <Route path='/graph-viewer' element={<GraphViewer />} />
@@ -207,6 +218,8 @@ function AppWithRoutes() {
                     <Route path={CHAT_HOME_PATH} element={<HomePage />} />
                     <Route path="/about" element={<AboutRedirect />} />
                     <Route path="/contact" element={<ContactPage />} />
+                    {/* GLKB Cite, the Mac app: what it is and the download (config/citeApp.js). */}
+                    <Route path="/cite" element={<CitePage />} />
                     {/* The article list lives on About under "From the Lab". */}
                     <Route path="/blog" element={<Navigate to="/#from-the-lab" replace />} />
                     <Route path="/blog/:slug" element={<BlogPost />} />
@@ -231,6 +244,7 @@ function AppWithRoutes() {
                     <Route path="/history" element={<History />} />
                     <Route path="/library" element={<Library />} />
                     <Route path="/account" element={<AccountPage />} />
+                    <Route path="/admin/feedback" element={<FeedbackAdmin />} />
                     <Route path="/test-auth" element={<TestAuth />} />
 
                     {/* Authentication routes */}
