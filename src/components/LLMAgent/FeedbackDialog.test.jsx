@@ -1,13 +1,19 @@
 /**
- * The feedback dialog (2026-12-09): a written comment earns credits, stars alone do not, and the
- * reader chooses how the team may reach them; a backend without rewards gets the old dialog.
+ * The feedback dialog (2026-12-09; words and calls 2026-12-10): a written comment of 20 words
+ * earns credits, stars alone do not, the reader chooses how the team may reach them and may offer
+ * a call; a backend without rewards gets the old dialog.
  */
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
-import FeedbackDialog, { introText, submittedText } from './FeedbackDialog';
-import { fetchFeedbackReward, submitChatFeedback } from '../../service/Feedback';
+import FeedbackDialog, { interviewText, introText, submittedText } from './FeedbackDialog';
+import {
+    canEarnReward,
+    countWords,
+    fetchFeedbackReward,
+    submitChatFeedback,
+} from '../../service/Feedback';
 
 jest.mock('../../service/Feedback', () => {
     const actual = jest.requireActual('../../service/Feedback');
@@ -17,15 +23,19 @@ jest.mock('../../service/Feedback', () => {
 const TERMS = {
     enabled: true,
     instantCredits: 5,
-    minCommentChars: 20,
+    minCommentWords: 20,
     monthlyLimit: 10,
     rewardsLeft: 10,
     reviewCredits: 50,
+    interviewCredits: 100,
     reviewHours: 48,
+    eligible: true,
     accountEmail: 'reader@example.com',
     existing: null,
 };
-const COMMENT = 'The answer missed the 2023 follow-up trial.';
+// 24 words
+const COMMENT = 'The answer missed the 2023 follow-up trial entirely, and the dosing section cites a paper '
+    + 'that was retracted last year, so please check it.';
 
 const open = (props = {}) => {
     const onSubmitted = jest.fn();
@@ -51,25 +61,25 @@ test('a written comment earns credits, and the account email is the default cont
         ok: true, credits_granted: 5, reward_reason: 'granted', review_status: 'pending', updated: false,
     });
     const { onSubmitted } = open();
-    expect(await screen.findByText('Rate this answer. Write a sentence or more about it and get 5 free credits.')).toBeInTheDocument();
+    expect(await screen.findByText('Anything off, missing or useful in this answer? Tell us in 20 words or more and get 5 free credits.')).toBeInTheDocument();
     expect(fetchFeedbackReward).toHaveBeenCalledWith({ historyId: 7, messageId: 42 });
 
     rate(4);
-    comment('Too short');
-    expect(screen.getByTestId('feedback-progress')).toHaveTextContent('9/20 characters to get 5 credits');
+    comment('Too short -- really');
+    expect(screen.getByTestId('feedback-progress')).toHaveTextContent('3/20 words to get 5 credits');
     comment(COMMENT);
     expect(screen.getByTestId('feedback-progress')).toHaveTextContent('You’ll get 5 credits for this comment.');
 
     expect(screen.getByText('May we contact you about it?')).toBeInTheDocument();
     expect(screen.getByText(/we’ll add 50 more credits/)).toBeInTheDocument();
-    expect(screen.getByText(/within 48 hours; weekends may take longer/)).toBeInTheDocument();
+    expect(screen.getByText(/reply within 48 hours; weekends may take longer/)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Email me at reader@example.com' })).toBeChecked();
 
     fireEvent.click(submitButton());
     await waitFor(() => expect(onSubmitted).toHaveBeenCalled());
     expect(submitChatFeedback).toHaveBeenCalledWith({
         sessionId: 7, messageId: 42, rating: 4, feedback: COMMENT,
-        contactMethod: 'account_email', contactValue: '',
+        contactMethod: 'account_email', contactValue: '', interview: false,
     });
     expect(onSubmitted).toHaveBeenCalledWith({
         text: 'Thanks! 5 credits added to your account. Our team will review your suggestion.',
@@ -195,4 +205,85 @@ test('the wording after submitting', () => {
 test('the month’s rewards used up', () => {
     const text = introText({ ...TERMS, rewardsLeft: 0 }, { canEarn: false, alreadyRewarded: false });
     expect(text).toBe('Your feedback helps us improve GLKB. You’ve used this month’s 10 feedback rewards, and we still read every comment.');
+});
+
+test('offering a call needs a way to reach the reader, and says what it earns', async () => {
+    fetchFeedbackReward.mockResolvedValue({ ...TERMS, accountEmail: '' });
+    submitChatFeedback.mockResolvedValue({ ok: true, credits_granted: 0, reward_reason: 'too_short', interview_status: 'requested' });
+    const { onSubmitted } = open();
+    await screen.findByTestId('feedback-call');
+    expect(screen.getByText('We’ll add 100 credits after the call.')).toBeInTheDocument();
+    rate(5);
+    // Stars only: nothing about contact yet.
+    expect(screen.queryByRole('radio', { name: 'Text me' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'I’m open to a short call with the GLKB team' }));
+    expect(screen.getByText('How can we reach you?')).toBeInTheDocument();
+    expect(screen.getByText(/We’ll use this to set up the call/)).toBeInTheDocument();
+    // No account email to offer: another address is chosen, and must be filled in.
+    expect(screen.getByRole('radio', { name: 'Email me at another address' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Don’t contact me' })).toBeDisabled();
+    expect(submitButton()).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Email address' }), { target: { value: 'me@lab.org' } });
+    expect(submitButton()).toBeEnabled();
+
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalled());
+    expect(submitChatFeedback.mock.calls[0][0]).toMatchObject({
+        rating: 5, feedback: '', contactMethod: 'other_email', contactValue: 'me@lab.org', interview: true,
+    });
+    expect(onSubmitted.mock.calls[0][0].text).toBe('Thanks for your feedback. We’ll be in touch to set up a call.');
+});
+
+test('unticking the call lets "Don’t contact me" back', async () => {
+    fetchFeedbackReward.mockResolvedValue(TERMS);
+    open();
+    await screen.findByTestId('feedback-call');
+    const box = screen.getByRole('checkbox', { name: 'I’m open to a short call with the GLKB team' });
+    fireEvent.click(box);
+    expect(screen.getByRole('radio', { name: 'Email me at reader@example.com' })).toBeChecked();
+    fireEvent.click(box);
+    expect(screen.queryByText('How can we reach you?')).not.toBeInTheDocument();
+});
+
+test('a call already held is shown, not offered again', async () => {
+    fetchFeedbackReward.mockResolvedValue({
+        ...TERMS,
+        existing: {
+            rating: 4, feedback: COMMENT, contactMethod: 'account_email', contactValue: '',
+            creditsGranted: 5, reviewStatus: 'pending', interviewStatus: 'done',
+        },
+    });
+    open();
+    const box = await screen.findByRole('checkbox', { name: 'You talked with our team. Thank you!' });
+    expect(box).toBeChecked();
+    expect(box).toBeDisabled();
+    expect(interviewText(TERMS, 'done').note).toBe('');
+});
+
+test('a free conversation promises no credits', async () => {
+    fetchFeedbackReward.mockResolvedValue({ ...TERMS, eligible: false });
+    open();
+    expect(await screen.findByText('Your feedback helps us improve GLKB. Feedback on free example answers doesn’t earn credits.'))
+        .toBeInTheDocument();
+    expect(screen.queryByTestId('feedback-progress')).not.toBeInTheDocument();
+});
+
+test('words are counted as the backend counts them', () => {
+    expect(countWords('')).toBe(0);
+    expect(countWords('follow-up 2023 don’t')).toBe(3);
+    expect(countWords('good -- ... stuff !!')).toBe(2);
+    expect(countWords('这个回答漏掉了随访试验')).toBe(11);
+    expect(countWords('BRCA1 的功能')).toBe(4);
+    expect(countWords('한국어 문장 입니다')).toBe(3);
+});
+
+test('when a comment can earn', () => {
+    expect(canEarnReward(TERMS)).toBe(true);
+    expect(canEarnReward(null)).toBe(false);
+    expect(canEarnReward({ ...TERMS, eligible: false })).toBe(false);
+    expect(canEarnReward({ ...TERMS, eligible: null })).toBe(true);
+    expect(canEarnReward({ ...TERMS, rewardsLeft: 0 })).toBe(false);
+    expect(canEarnReward({ ...TERMS, existing: { creditsGranted: 5 } })).toBe(false);
+    expect(canEarnReward({ ...TERMS, enabled: false })).toBe(false);
 });

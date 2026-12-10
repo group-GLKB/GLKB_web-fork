@@ -1,11 +1,14 @@
 /**
- * "Share your feedback" on one answer (2026-12-09, owner's design).
+ * "Share your feedback" on one answer (2026-12-09, owner's design; words and calls 2026-12-10).
  *
  * Stars, an optional comment, and — when the backend offers rewards (`GET /feedback/reward`):
- *   - a comment of at least `minCommentChars` earns `instantCredits` at once, once per answer,
- *     up to `monthlyLimit` a month; stars alone are kept and earn nothing;
+ *   - a comment of at least `minCommentWords` words earns `instantCredits` at once, once per
+ *     answer, up to `monthlyLimit` a month, on a conversation that was charged (`eligible`);
+ *     stars alone are kept and earn nothing;
  *   - a comment goes to the team, who adopt useful ones for `reviewCredits` more and reach the
- *     reader the way they choose here: the account's email, another email, a text, or not at all.
+ *     reader the way they choose here: the account's email, another email, a text, or not at all;
+ *   - the reader may offer a short call with the team, worth `interviewCredits` once it happens;
+ *     that needs a way to reach them, so "Don't contact me" is off while it is ticked.
  *
  * A backend from before rewards (the terms cannot be read) gets the old dialog: stars and a
  * comment, no promise of credits, no contact question.
@@ -13,6 +16,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     Box,
+    Checkbox,
     Dialog,
     FormControlLabel,
     IconButton,
@@ -29,7 +33,8 @@ import {
     CONTACT_NONE,
     CONTACT_OTHER_EMAIL,
     CONTACT_PHONE,
-    commentLength,
+    canEarnReward,
+    countWords,
     feedbackErrorText,
     fetchFeedbackReward,
     isValidEmail,
@@ -65,29 +70,42 @@ const isAnswerId = (value) => Number.isInteger(Number(value)) && Number(value) >
 export const submittedText = (result) => {
     const credits = Number(result?.credits_granted) || 0;
     const reviewing = result?.review_status === 'pending';
+    const call = result?.interview_status === 'requested' ? ' We’ll be in touch to set up a call.' : '';
     if (credits > 0) {
-        return `Thanks! ${credits} credits added to your account.${reviewing ? ' Our team will review your suggestion.' : ''}`;
+        return `Thanks! ${credits} credits added to your account.${reviewing ? ' Our team will review your suggestion.' : ''}${call}`;
     }
     if (result?.reward_reason === 'limit_reached') {
-        return 'Thanks for your feedback. You’ve used this month’s feedback rewards.';
+        return `Thanks for your feedback. You’ve used this month’s feedback rewards.${call}`;
     }
-    if (result?.updated) return 'Feedback updated.';
-    if (reviewing) return 'Thanks! Our team will review your suggestion.';
-    return 'Thanks for your feedback.';
+    if (result?.updated) return `Feedback updated.${call}`;
+    if (reviewing) return `Thanks! Our team will review your suggestion.${call}`;
+    return `Thanks for your feedback.${call}`;
 };
 
 /** What the reader is told before they write. */
 export const introText = (info, { canEarn, alreadyRewarded }) => {
     if (canEarn) {
-        return `Rate this answer. Write a sentence or more about it and get ${info.instantCredits} free credits.`;
+        return `Anything off, missing or useful in this answer? Tell us in ${info.minCommentWords} words or more and get ${info.instantCredits} free credits.`;
     }
     if (info?.enabled && alreadyRewarded) {
         return `You got ${info.instantCredits} credits for your feedback on this answer. You can still change it.`;
+    }
+    if (info?.enabled && info.instantCredits > 0 && info.eligible === false) {
+        return 'Your feedback helps us improve GLKB. Feedback on free example answers doesn’t earn credits.';
     }
     if (info?.enabled && info.instantCredits > 0 && info.rewardsLeft <= 0) {
         return `Your feedback helps us improve GLKB. You’ve used this month’s ${info.monthlyLimit} feedback rewards, and we still read every comment.`;
     }
     return 'Your feedback helps us improve GLKB.';
+};
+
+/** The call offer's label, and the line under it. */
+export const interviewText = (info, status) => {
+    if (status === 'done') return { label: 'You talked with our team. Thank you!', note: '' };
+    return {
+        label: 'I’m open to a short call with the GLKB team',
+        note: info?.interviewCredits > 0 ? `We’ll add ${info.interviewCredits} credits after the call.` : '',
+    };
 };
 
 export default function FeedbackDialog({ open, historyId, messageId, onClose, onSubmitted }) {
@@ -96,6 +114,7 @@ export default function FeedbackDialog({ open, historyId, messageId, onClose, on
     const [contactMethod, setContactMethod] = useState(CONTACT_NONE);
     const [otherEmail, setOtherEmail] = useState('');
     const [phone, setPhone] = useState('');
+    const [interview, setInterview] = useState(false);
     const [info, setInfo] = useState(null);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
@@ -110,6 +129,7 @@ export default function FeedbackDialog({ open, historyId, messageId, onClose, on
         setContactMethod(CONTACT_NONE);
         setOtherEmail('');
         setPhone('');
+        setInterview(false);
         setInfo(null);
         setError('');
         setSubmitting(false);
@@ -123,6 +143,7 @@ export default function FeedbackDialog({ open, historyId, messageId, onClose, on
                 setContactMethod(existing.contactMethod || CONTACT_NONE);
                 if (existing.contactMethod === CONTACT_OTHER_EMAIL) setOtherEmail(existing.contactValue);
                 if (existing.contactMethod === CONTACT_PHONE) setPhone(existing.contactValue);
+                setInterview(Boolean(existing.interviewStatus));
             } else if (terms?.accountEmail) {
                 // The address they sign in with, shown in full beside the choice; one click away
                 // from "Don't contact me".
@@ -134,18 +155,31 @@ export default function FeedbackDialog({ open, historyId, messageId, onClose, on
 
     const rewardOn = Boolean(info?.enabled && info.instantCredits > 0);
     const alreadyRewarded = (info?.existing?.creditsGranted || 0) > 0;
-    const canEarn = rewardOn && Boolean(answerId) && !alreadyRewarded && info.rewardsLeft > 0;
-    const length = commentLength(text);
-    const meetsMin = canEarn && length >= info.minCommentChars;
-    // Who to reach matters only for a comment the team will read, and only a backend that
-    // knows about rewards stores it.
-    const showContact = Boolean(info) && text.trim() !== '';
+    const canEarn = Boolean(answerId) && canEarnReward(info);
+    const words = countWords(text);
+    const meetsMin = canEarn && words >= info.minCommentWords;
+    const interviewStatus = info?.existing?.interviewStatus || null;
+    const offerCall = Boolean(info?.enabled) && Boolean(answerId);
+    const callText = interviewText(info, interviewStatus);
+    // Who to reach matters for a comment the team will read or a call to set up, and only a
+    // backend that knows about rewards stores it.
+    const showContact = Boolean(info) && (text.trim() !== '' || (offerCall && interview));
     const contactError = useMemo(() => {
         if (!showContact) return '';
+        if (interview && contactMethod === CONTACT_NONE) return 'Choose how we can reach you to set up the call.';
         if (contactMethod === CONTACT_OTHER_EMAIL && !isValidEmail(otherEmail)) return 'Enter a valid email address.';
         if (contactMethod === CONTACT_PHONE && !isValidPhone(phone)) return 'Enter a valid phone number.';
         return '';
-    }, [showContact, contactMethod, otherEmail, phone]);
+    }, [showContact, interview, contactMethod, otherEmail, phone]);
+
+    const toggleInterview = (checked) => {
+        setInterview(checked);
+        setError('');
+        // A call needs a way to reach them: start from their sign-in address.
+        if (checked && contactMethod === CONTACT_NONE) {
+            setContactMethod(info?.accountEmail ? CONTACT_ACCOUNT_EMAIL : CONTACT_OTHER_EMAIL);
+        }
+    };
     const canSubmit = rating >= 1 && !submitting && !contactError && Boolean(historyId);
 
     const submit = async () => {
@@ -162,6 +196,7 @@ export default function FeedbackDialog({ open, historyId, messageId, onClose, on
                 feedback: text.trim(),
                 contactMethod: method,
                 contactValue: method === CONTACT_OTHER_EMAIL ? otherEmail : method === CONTACT_PHONE ? phone : '',
+                interview: offerCall && interview,
             });
             if (result?.ok !== true) throw new Error(result?.message || 'Feedback submission failed.');
             onSubmitted({
@@ -244,10 +279,40 @@ export default function FeedbackDialog({ open, historyId, messageId, onClose, on
                         >
                             {meetsMin
                                 ? `You’ll get ${info.instantCredits} credits for this comment.`
-                                : `${Math.min(length, info.minCommentChars)}/${info.minCommentChars} characters to get ${info.instantCredits} credits`}
+                                : `${Math.min(words, info.minCommentWords)}/${info.minCommentWords} words to get ${info.instantCredits} credits`}
                         </Typography>
                     ) : null}
                 </Box>
+
+                {offerCall ? (
+                    <Box
+                        sx={{
+                            borderRadius: '12px',
+                            backgroundColor: 'var(--color-background-subtle, #F5F7FA)',
+                            px: '12px',
+                            py: '8px',
+                        }}
+                        data-testid="feedback-call"
+                    >
+                        <FormControlLabel
+                            control={(
+                                <Checkbox
+                                    size="small"
+                                    checked={interview || interviewStatus === 'done'}
+                                    disabled={interviewStatus === 'done'}
+                                    onChange={(event) => toggleInterview(event.target.checked)}
+                                />
+                            )}
+                            label={<Typography sx={textSx('15px', 600)}>{callText.label}</Typography>}
+                            sx={{ m: 0 }}
+                        />
+                        {callText.note ? (
+                            <Typography sx={{ ...textSx('14px', 400, 'var(--color-text-tertiary)'), pl: '30px' }}>
+                                {callText.note}
+                            </Typography>
+                        ) : null}
+                    </Box>
+                ) : null}
 
                 {showContact ? (
                     <Box
@@ -255,14 +320,18 @@ export default function FeedbackDialog({ open, historyId, messageId, onClose, on
                         sx={{ border: 0, p: 0, m: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}
                     >
                         <Typography component="legend" sx={{ ...textSx('16px', 600), p: 0, mb: '4px' }}>
-                            May we contact you about it?
+                            {interview ? 'How can we reach you?' : 'May we contact you about it?'}
                         </Typography>
                         <Typography sx={textSx('14px', 400, 'var(--color-text-tertiary)')}>
-                            {rewardOn && info.reviewCredits > 0
+                            {interview ? 'We’ll use this to set up the call. ' : ''}
+                            {text.trim() !== '' && rewardOn && info.reviewCredits > 0
                                 ? `If our team uses your suggestion, we’ll add ${info.reviewCredits} more credits and let you know. `
-                                : 'Our team may want to ask you about your suggestion. '}
+                                : ''}
+                            {text.trim() !== '' && !(rewardOn && info.reviewCredits > 0) && !interview
+                                ? 'Our team may want to ask you about your suggestion. '
+                                : ''}
                             {info.reviewHours > 0
-                                ? `We aim to review suggestions within ${info.reviewHours} hours; weekends may take longer.`
+                                ? `We aim to reply within ${info.reviewHours} hours; weekends may take longer.`
                                 : ''}
                         </Typography>
                         <RadioGroup
@@ -318,6 +387,7 @@ export default function FeedbackDialog({ open, historyId, messageId, onClose, on
                                 value={CONTACT_NONE}
                                 control={<Radio size="small" />}
                                 label={contactLabel('Don’t contact me')}
+                                disabled={interview}
                             />
                         </RadioGroup>
                         <Typography sx={textSx('13px', 400, 'var(--color-text-tertiary)')}>

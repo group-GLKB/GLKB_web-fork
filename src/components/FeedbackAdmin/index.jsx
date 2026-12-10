@@ -7,16 +7,26 @@
  * contact (with an optional line from the team); a reader who chose a text is texted by hand.
  * The promise in the dialog is a review within 48 hours, so the queue is oldest first and shows
  * how long each comment has waited.
+ *
+ * Calls (2026-12-10): a reader may offer a short call with the team. Those wait under "Calls";
+ * the team sets the call up through the contact shown, then marks it done (the policy's
+ * interview credits, once, and a thank-you to an email contact) or "No call".
  */
 import './scoped.css';
 
 import React, { useCallback, useEffect, useState } from 'react';
 
-import { feedbackErrorText, listFeedbackForReview, reviewFeedback } from '../../service/Feedback';
+import {
+    feedbackErrorText,
+    listFeedbackForReview,
+    markInterview,
+    reviewFeedback,
+} from '../../service/Feedback';
 import { parseServerTime } from '../../utils/serverTime';
 
 const TABS = [
     { id: 'pending', label: 'To review' },
+    { id: 'calls', label: 'Calls' },
     { id: 'adopted', label: 'Adopted' },
     { id: 'dismissed', label: 'Dismissed' },
     { id: 'all', label: 'All feedback' },
@@ -59,6 +69,22 @@ export const adoptedText = ({ credits_granted: credits, email_sent: emailed, ite
     return `${granted} They chose not to be contacted.`;
 };
 
+/** The sentence shown after a call is marked done. */
+export const callDoneText = ({ credits_granted: credits, email_sent: emailed, item }) => {
+    const granted = credits > 0 ? `${credits} credits granted.` : 'Marked done.';
+    if (emailed) return `${granted} Thank-you email sent to ${item.contact.value}.`;
+    if (item.contact?.method === 'phone') return `${granted} Text them at ${item.contact.value} to say thanks.`;
+    return granted;
+};
+
+/* Which tab count a row adds to: its review status, and its call ("calls" offered, "called"
+   held). */
+const countKeys = (item) => [
+    item?.review_status,
+    item?.interview_status === 'requested' ? 'calls' : null,
+    item?.interview_status === 'done' ? 'called' : null,
+].filter(Boolean);
+
 function Stars({ rating }) {
     return (
         <span className="fa-stars" aria-label={`${rating} of 5 stars`}>
@@ -68,14 +94,30 @@ function Stars({ rating }) {
     );
 }
 
-function FeedbackCard({ item, reviewCredits, onReviewed }) {
+function FeedbackCard({ item, reviewCredits, interviewCredits, onReviewed }) {
     const [note, setNote] = useState(item.review_note || '');
     const [message, setMessage] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [result, setResult] = useState('');
-    const waited = item.review_status === 'pending' ? hoursSince(item.updated_at || item.created_at) : null;
-    const canDecide = item.review_status === 'pending' || item.review_status === 'dismissed';
+    const waiting = item.review_status === 'pending' || item.interview_status === 'requested';
+    const waited = waiting ? hoursSince(item.updated_at || item.created_at) : null;
+    const canDecide = (item.review_status === 'pending' || item.review_status === 'dismissed') && Boolean(item.feedback);
+    const canCall = item.interview_status === 'requested' || item.interview_status === 'skipped';
+
+    const call = async (decision) => {
+        setBusy(true);
+        setError('');
+        try {
+            const data = await markInterview(item.id, { decision, note: note.trim() });
+            setResult(decision === 'done' ? callDoneText(data) : 'No call.');
+            onReviewed(data.item);
+        } catch (err) {
+            setError(feedbackErrorText(err, 'Could not save. Try again.'));
+        } finally {
+            setBusy(false);
+        }
+    };
 
     const decide = async (decision) => {
         setBusy(true);
@@ -111,6 +153,11 @@ function FeedbackCard({ item, reviewCredits, onReviewed }) {
                     <span className="fa-chip is-adopted">Adopted · +{item.review_credits}</span>
                 ) : null}
                 {item.review_status === 'dismissed' ? <span className="fa-chip">Dismissed</span> : null}
+                {item.interview_status === 'requested' ? <span className="fa-chip is-call">Open to a call</span> : null}
+                {item.interview_status === 'done' ? (
+                    <span className="fa-chip is-adopted">Call done · +{item.interview_credits}</span>
+                ) : null}
+                {item.interview_status === 'skipped' ? <span className="fa-chip">No call</span> : null}
             </header>
 
             {item.feedback ? <p className="fa-comment">{item.feedback}</p> : <p className="fa-muted">Stars only.</p>}
@@ -133,10 +180,15 @@ function FeedbackCard({ item, reviewCredits, onReviewed }) {
                     {item.review_note ? ` · note: ${item.review_note}` : ''}
                 </p>
             ) : null}
+            {item.interviewed_by ? (
+                <p className="fa-muted">
+                    {item.interview_status === 'done' ? 'Call marked done' : 'Marked no call'} by {item.interviewed_by}, {formatWhen(item.interviewed_at)}
+                </p>
+            ) : null}
 
-            {canDecide && item.feedback ? (
+            {canDecide || canCall ? (
                 <div className="fa-actions">
-                    {isEmailContact(item.contact) ? (
+                    {canDecide && isEmailContact(item.contact) ? (
                         <label className="fa-field">
                             <span>A line for the thank-you email (optional)</span>
                             <textarea
@@ -152,16 +204,31 @@ function FeedbackCard({ item, reviewCredits, onReviewed }) {
                         <span>Internal note (optional, never shown to the reader)</span>
                         <input maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} />
                     </label>
-                    <div className="fa-buttons">
-                        {item.review_status === 'pending' ? (
-                            <button type="button" className="fa-btn" disabled={busy} onClick={() => decide('dismiss')}>
-                                Dismiss
+                    {canDecide ? (
+                        <div className="fa-buttons">
+                            {item.review_status === 'pending' ? (
+                                <button type="button" className="fa-btn" disabled={busy} onClick={() => decide('dismiss')}>
+                                    Dismiss
+                                </button>
+                            ) : null}
+                            <button type="button" className="fa-btn is-primary" disabled={busy} onClick={() => decide('adopt')}>
+                                {busy ? 'Saving…' : `Adopt · +${reviewCredits} credits`}
                             </button>
-                        ) : null}
-                        <button type="button" className="fa-btn is-primary" disabled={busy} onClick={() => decide('adopt')}>
-                            {busy ? 'Saving…' : `Adopt · +${reviewCredits} credits`}
-                        </button>
-                    </div>
+                        </div>
+                    ) : null}
+                    {canCall ? (
+                        <div className="fa-buttons">
+                            <span className="fa-call-hint">Set up the call through the contact above, then:</span>
+                            {item.interview_status === 'requested' ? (
+                                <button type="button" className="fa-btn" disabled={busy} onClick={() => call('skip')}>
+                                    No call
+                                </button>
+                            ) : null}
+                            <button type="button" className="fa-btn is-primary" disabled={busy} onClick={() => call('done')}>
+                                {busy ? 'Saving…' : `Call done · +${interviewCredits} credits`}
+                            </button>
+                        </div>
+                    ) : null}
                 </div>
             ) : null}
             {error ? <p className="fa-error" role="alert">{error}</p> : null}
@@ -210,10 +277,14 @@ export default function FeedbackAdmin() {
     const onReviewed = (item) => {
         setPage((prev) => {
             if (!prev) return prev;
-            const before = prev.items.find((row) => row.id === item.id)?.review_status;
+            const before = prev.items.find((row) => row.id === item.id);
             const counts = { ...prev.counts };
-            if (before && counts[before] !== undefined) counts[before] = Math.max(0, counts[before] - 1);
-            if (counts[item.review_status] !== undefined) counts[item.review_status] += 1;
+            countKeys(before).forEach((key) => {
+                if (counts[key] !== undefined) counts[key] = Math.max(0, counts[key] - 1);
+            });
+            countKeys(item).forEach((key) => {
+                if (counts[key] !== undefined) counts[key] += 1;
+            });
             return { ...prev, counts, items: prev.items.map((row) => (row.id === item.id ? item : row)) };
         });
     };
@@ -225,6 +296,8 @@ export default function FeedbackAdmin() {
                 <p className="fa-intro">
                     Readers’ comments on answers, oldest first. Adopting one adds {page?.review_credits ?? 50} credits
                     to the reader’s account and sends a thank-you to an email contact. We aim to review within {REVIEW_HOURS} hours.
+                    Readers who offered a short call are under Calls: set it up through their contact, then mark it
+                    done to add {page?.interview_credits ?? 100} credits.
                 </p>
 
                 {state === 'forbidden' ? (
@@ -254,7 +327,9 @@ export default function FeedbackAdmin() {
 
                 {state === 'loading' ? <p className="fa-muted">Loading…</p> : null}
                 {state === 'ready' && page.items.length === 0 ? (
-                    <p className="fa-muted">{tab === 'pending' ? 'Nothing to review.' : 'None yet.'}</p>
+                    <p className="fa-muted">
+                        {tab === 'pending' ? 'Nothing to review.' : tab === 'calls' ? 'No calls to set up.' : 'None yet.'}
+                    </p>
                 ) : null}
                 {state === 'ready' ? (
                     <div className="fa-list">
@@ -263,6 +338,7 @@ export default function FeedbackAdmin() {
                                 key={item.id}
                                 item={item}
                                 reviewCredits={page.review_credits}
+                                interviewCredits={page.interview_credits ?? 0}
                                 onReviewed={onReviewed}
                             />
                         ))}

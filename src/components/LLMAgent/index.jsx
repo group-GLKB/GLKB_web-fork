@@ -114,6 +114,8 @@ import { ReactComponent as ReplayIcon } from '../../img/llm/replay.svg';
 import { ReactComponent as ThumbsUpDownIcon } from '../../img/llm/thumbs_up_down.svg';
 import { CHAT_HOME_PATH, CHAT_NEW_PATH } from '../../config/entryRoutes';
 import FeedbackDialog from './FeedbackDialog';
+import FeedbackNudge, { dismissNudge, isNudgeDismissed } from './FeedbackNudge';
+import { canEarnReward, fetchFeedbackReward } from '../../service/Feedback';
 import {
   LLMAgentService,
   PHASE_PERCENT_FLOOR,
@@ -1104,6 +1106,9 @@ const MessageCard = React.memo(function MessageCard({
     save,
     downloadConversation,
     onOpenFeedback,
+    /* Credits a comment on THIS answer earns, shown on its feedback button (only the latest
+       answer is asked about; 0 hides the figure). */
+    feedbackCredits = 0,
     interactionLocked = false,
     conversationId,
     answerReady = false,
@@ -1960,16 +1965,22 @@ const MessageCard = React.memo(function MessageCard({
                                         style={{ width: '16px', height: '16px', display: 'block', color: 'var(--color-grey-400)' }}
                                     />
                                 </IconButton>}
-                                {/* A guest's answers are not saved, so there is nothing to rate. */}
+                                {/* A guest's answers are not saved, so there is nothing to rate.
+                                    A labelled button, not a bare icon: the owner found the icon
+                                    easy to miss (2026-12-10). */}
                                 {!isLoading && !isGuest && (
-                                    <IconButton
-                                        size="small"
+                                    <button
+                                        type="button"
+                                        className="answer-feedback-button"
                                         onClick={() => onOpenFeedback(message.messageId ?? message.id)}
-                                        title="Share feedback"
-                                        aria-label="Share feedback"
+                                        title="Share feedback on this answer"
                                     >
-                                        <ThumbsUpDownIcon style={{ width: '16px', height: '16px', display: 'block', color: 'var(--color-grey-400)' }} />
-                                    </IconButton>
+                                        <ThumbsUpDownIcon aria-hidden="true" />
+                                        <span>Feedback</span>
+                                        {feedbackCredits > 0 ? (
+                                            <span className="answer-feedback-credits">+{feedbackCredits} credits</span>
+                                        ) : null}
+                                    </button>
                                 )}
                                 {/* The level this answer ran at, once more than Medium and Extra
                                     are on offer (or the answer ran at another one). */}
@@ -2193,6 +2204,10 @@ function LLMAgent({ isRouteActive = true }) {
     );
     // The answer the feedback dialog is open on: {historyId, messageId}, or null when closed.
     const [feedbackTarget, setFeedbackTarget] = useState(null);
+    /* The latest answer's reward terms when a comment on it can still earn credits
+       ({...terms, historyId, messageId}), and whether the floating card offering it is up. */
+    const [feedbackOffer, setFeedbackOffer] = useState(null);
+    const [feedbackNudgeOpen, setFeedbackNudgeOpen] = useState(false);
     const [feedbackSuccessOpen, setFeedbackSuccessOpen] = useState(false);
     const [feedbackSuccessText, setFeedbackSuccessText] = useState('Feedback submitted.');
     const [isEditingChatTitle, setIsEditingChatTitle] = useState(false);
@@ -2653,6 +2668,34 @@ function LLMAgent({ isRouteActive = true }) {
        code (utils/refusals.js); what is left here is asking them to sign in when they reach
        for more. */
     const isGuest = !authLoading && !isAuthenticated;
+
+    /* The floating "Anything off in this answer?" card (FeedbackNudge) and the "+N credits" on
+       the latest answer's feedback button: once that answer has settled in a saved
+       conversation, ask the backend whether a comment on it can still earn credits. A beat
+       after it settles, so the card does not jump in while the reader starts reading. */
+    const latestChatMessage = chatHistory.length ? chatHistory[chatHistory.length - 1] : null;
+    const latestAnswerId = latestChatMessage?.role === 'assistant' && latestChatMessage.content
+        ? Number(latestChatMessage.messageId ?? latestChatMessage.id) || null
+        : null;
+    useEffect(() => {
+        setFeedbackOffer(null);
+        setFeedbackNudgeOpen(false);
+        if (!isAuthenticated || isLoading || !activeConversationId || !latestAnswerId) return undefined;
+        let live = true;
+        const historyId = activeConversationId;
+        const timer = setTimeout(() => {
+            fetchFeedbackReward({ historyId, messageId: latestAnswerId }).then((terms) => {
+                if (!live || !canEarnReward(terms) || terms.existing) return;
+                setFeedbackOffer({ ...terms, historyId, messageId: latestAnswerId });
+                setFeedbackNudgeOpen(!isNudgeDismissed(historyId));
+            });
+        }, 1200);
+        return () => {
+            live = false;
+            clearTimeout(timer);
+        };
+    }, [isAuthenticated, isLoading, activeConversationId, latestAnswerId]);
+
     const requireSignIn = useCallback((reason) => {
         openLoginModal(typeof reason === 'string' ? reason : undefined);
     }, [openLoginModal]);
@@ -6707,6 +6750,10 @@ function LLMAgent({ isRouteActive = true }) {
                 save={stableSave}
                 downloadConversation={stableDownload}
                 onOpenFeedback={stableOpenFeedback}
+                feedbackCredits={index === lastIndex && feedbackOffer
+                    && feedbackOffer.messageId === Number(message.messageId ?? message.id)
+                    ? feedbackOffer.instantCredits
+                    : 0}
                 showReloadPrompt={showReloadPrompt}
                 onReloadLatest={stableReloadLatest}
                 onStop={handleStopStreaming}
@@ -6894,8 +6941,21 @@ function LLMAgent({ isRouteActive = true }) {
 
     const handleCloseFeedback = () => setFeedbackTarget(null);
 
+    const handleOpenFeedbackFromNudge = () => {
+        setFeedbackNudgeOpen(false);
+        if (feedbackOffer) handleOpenFeedback(feedbackOffer.messageId);
+    };
+
+    const handleDismissFeedbackNudge = () => {
+        setFeedbackNudgeOpen(false);
+        dismissNudge(feedbackOffer?.historyId);
+    };
+
     const handleFeedbackSubmitted = ({ text, creditsGranted }) => {
         setFeedbackTarget(null);
+        // Sent: neither the card nor the "+N credits" on the button applies to it any more.
+        setFeedbackOffer(null);
+        setFeedbackNudgeOpen(false);
         setFeedbackSuccessText(text);
         setFeedbackSuccessOpen(true);
         // The reward is bonus credits: the balance shown in the composer and the header moves.
@@ -8262,6 +8322,15 @@ function LLMAgent({ isRouteActive = true }) {
                                                         go on, so it belongs where the answer is typed
                                                         and must not scroll away with the transcript. */}
                                                     <div className="composer-dock">
+                                                        {feedbackNudgeOpen && feedbackOffer && !feedbackTarget
+                                                            && !isLoading
+                                                            && String(feedbackOffer.historyId) === String(activeConversationId) && (
+                                                            <FeedbackNudge
+                                                                terms={feedbackOffer}
+                                                                onOpen={handleOpenFeedbackFromNudge}
+                                                                onDismiss={handleDismissFeedbackNudge}
+                                                            />
+                                                        )}
                                                         {isViewingRunningConversation && pendingClarification && (
                                                             <div className="clarify-float">
                                                                 <ClarifyPanel
