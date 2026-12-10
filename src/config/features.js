@@ -76,12 +76,12 @@ export const isProductionSite = (hostname = (typeof window !== 'undefined' ? win
  * /balance/exchange, $0.10 a credit). The Account page asks before sending the reader there
  * ("Leaving GLKB", Figma 244:4476).
  *
- * Empty hides Add funds and every "Buy credits" entry. On for dev.glkb.org and localhost, off on
- * glkb.org until the production backend has the exchange (POST /balance/exchange, 2026-11-10)
- * and the owner opens purchasing there: then drop the isProductionSite() test.
+ * Empty hides Add funds and every "Buy credits" entry. On everywhere since 2026-12-10 (owner's
+ * decision); before that it was off on glkb.org (`isProductionSite() ? '' : STORE_URL`) until the
+ * production backend had the exchange (POST /balance/exchange). Set it to '' to take it down.
  */
 export const STORE_URL = 'https://available-inventions.umich.edu/product/genomic-literature-knowledge-base---web-access';
-export const ADD_FUNDS_URL = isProductionSite() ? '' : STORE_URL;
+export const ADD_FUNDS_URL = STORE_URL;
 
 /**
  * Where the chat's "Buy credits" entries (the out-of-credits notice and dialog) go: the Account
