@@ -45,7 +45,9 @@ const STEPS = [
     },
     {
         title: 'Drag it to Applications',
-        body: <>Double-click the file, then drag <b>GLKB Cite</b> onto the <b>Applications</b> folder.</>,
+        body: CITE_APP.notarized
+            ? <>Double-click the file, then drag <b>GLKB Cite</b> onto the <b>Applications</b> folder.</>
+            : <>Double-click the file, then drag <b>GLKB Cite</b> onto the <b>Applications</b> folder. The first time you open it, your Mac asks you to allow it in <b>System Settings</b>.</>,
         more: ['See it step by step', 'install'],
     },
     {
@@ -67,7 +69,15 @@ const RESULTS = [
     ['A reference in your style', 'MLA, APA, Chicago, Harvard or Vancouver, copied with one click. BibTeX and EndNote too.'],
 ];
 
+// Asked only while the build offered is not notarized (config/citeApp.js): then the first launch is blocked.
+const BLOCKED_QUESTION = {
+    id: 'blocked',
+    q: 'My Mac says it cannot open GLKB Cite.',
+    a: <>This version has not been checked by Apple yet, so your Mac stops it the first time. Click <b>Done</b> or <b>OK</b>, not <b>Move to Trash</b>. Then open <b>System Settings</b>, choose <b>Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b> next to GLKB Cite. You only do this once. <Link to={guide('first-open')}>Step by step</Link>.</>,
+};
+
 const QUESTIONS = [
+    ...(CITE_APP.notarized ? [] : [BLOCKED_QUESTION]),
     {
         id: 'windows',
         q: 'Is there a version for Windows, iPhone or iPad?',
@@ -273,8 +283,9 @@ export default function CitePage() {
                 <section className="cite-closing" aria-labelledby="cite-closing-title">
                     <h2 id="cite-closing-title">Get GLKB Cite</h2>
                     <p>
-                        Signed by the University of Michigan and checked by Apple, so it opens with a normal
-                        double-click.
+                        {CITE_APP.notarized
+                            ? 'Signed by the University of Michigan and checked by Apple, so it opens with a normal double-click.'
+                            : 'This version is a test build that Apple has not checked yet. The first time you open it, your Mac asks you to allow it in System Settings. After that it opens with a normal double-click.'}
                     </p>
                     <div className="cite-actions">
                         <DownloadButton source="closing" />
