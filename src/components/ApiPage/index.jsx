@@ -31,7 +31,9 @@ import {
   Typography,
 } from '@mui/material';
 
-import { SHOW_API_DOCS } from '../../config/features';
+import { ADD_FUNDS_URL, isProductionSite, SHOW_API_DOCS } from '../../config/features';
+import { trackGtagEvent } from '../../utils/gtag';
+import { useAuth } from '../Auth/AuthContext';
 import { ReactComponent as AddFundsIcon } from '../../img/api/add_funds.svg';
 import { ReactComponent as BillingIcon } from '../../img/api/billing.svg';
 import { ReactComponent as ConnectKeyIcon } from '../../img/api/connect_key.svg';
@@ -124,6 +126,7 @@ const normalizeKey = (entry) => ({
 
 const ApiPage = () => {
     const navigate = useNavigate();
+    const { user } = useAuth();
     const [keys, setKeys] = useState([]);
     const [isPhoneDevice, setIsPhoneDevice] = useState(isPhoneViewport);
     const [mobileDrawerKeyId, setMobileDrawerKeyId] = useState(null);
@@ -155,6 +158,8 @@ const ApiPage = () => {
     const [limitTarget, setLimitTarget] = useState(null);
     const [limitValue, setLimitValue] = useState('');
     const [keyLimits, setKeyLimits] = useState({});
+    // "Leaving GLKB" before the store (the Account page's LeavingDialog, in this page's dialog style).
+    const [leavingOpen, setLeavingOpen] = useState(false);
     const copySuccessTimerRef = useRef(null);
 
     const keyCounts = useMemo(() => {
@@ -358,6 +363,18 @@ const ApiPage = () => {
         setLimitTarget(entry);
         setLimitValue(keyLimits[entry.id] == null ? '' : String(keyLimits[entry.id]));
         setLimitOpen(true);
+    };
+
+    const handleAddFundsClick = () => {
+        if (isProductionSite()) {
+            trackGtagEvent('add_funds_click', { source: 'api_page' });
+        }
+        setLeavingOpen(true);
+    };
+
+    const handleLeavingContinue = () => {
+        window.open(ADD_FUNDS_URL, '_blank', 'noopener,noreferrer');
+        setLeavingOpen(false);
     };
 
     const handleLimitClose = () => {
@@ -712,7 +729,7 @@ const ApiPage = () => {
                         <Box className="api-usage-toolbar">
                             <Typography className="api-section-title">Usage this month</Typography>
                             <div className="api-usage-actions api-usage-actions--desktop">
-                                <button type="button" disabled>
+                                <button type="button" onClick={handleAddFundsClick} disabled={!ADD_FUNDS_URL}>
                                     <AddFundsIcon />
                                     Add funds
                                 </button>
@@ -750,7 +767,7 @@ const ApiPage = () => {
                         </div>
                         {isPhoneDevice && (
                             <div className="api-usage-mobile-actions">
-                                <button type="button" disabled>
+                                <button type="button" onClick={handleAddFundsClick} disabled={!ADD_FUNDS_URL}>
                                     <AddFundsIcon />
                                     Add funds
                                 </button>
@@ -1009,6 +1026,53 @@ const ApiPage = () => {
                                 className="api-keys-dialog-button is-primary"
                             >
                                 Save
+                            </Button>
+                        </DialogActions>
+                    </Dialog>
+
+                    <Dialog
+                        open={leavingOpen}
+                        onClose={() => setLeavingOpen(false)}
+                        className="api-keys-dialog-root"
+                        maxWidth={false}
+                    >
+                        <DialogTitle className="api-keys-dialog-title">
+                            <div className="api-keys-dialog-header">
+                                <span>Leaving GLKB</span>
+                                <button
+                                    type="button"
+                                    className="api-keys-dialog-close"
+                                    onClick={() => setLeavingOpen(false)}
+                                    aria-label="Close"
+                                >
+                                    <CloseIcon fontSize="small" />
+                                </button>
+                            </div>
+                        </DialogTitle>
+                        <DialogContent className="api-keys-dialog">
+                            <Typography className="api-keys-confirm-text">
+                                You&apos;re about to leave GLKB to add funds through Innovation Partnerships, a separate
+                                U-M site with its own account. Once your purchase is complete, your balance here may
+                                take a few minutes to update.
+                            </Typography>
+                            {/* The store's payment reaches the GLKB account whose email it was paid
+                                with (glkb-backend elucid_service). */}
+                            {user?.email ? (
+                                <Typography className="api-keys-confirm-text">
+                                    {/* One flex item: this class stacks its children (see Delete API key). */}
+                                    <span>
+                                        Check out with <strong>{user.email}</strong>, the email you sign in
+                                        with, so the funds reach this account.
+                                    </span>
+                                </Typography>
+                            ) : null}
+                        </DialogContent>
+                        <DialogActions className="api-keys-dialog-actions">
+                            <Button onClick={() => setLeavingOpen(false)} className="api-keys-dialog-button is-secondary">
+                                Cancel
+                            </Button>
+                            <Button onClick={handleLeavingContinue} className="api-keys-dialog-button is-primary">
+                                Continue
                             </Button>
                         </DialogActions>
                     </Dialog>

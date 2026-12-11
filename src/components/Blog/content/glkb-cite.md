@@ -12,6 +12,7 @@ toc:
   - [Get Your GLKB Key](#get-your-key)
     - [What a Search Costs](#cost)
   - [Download and Install](#install)
+    - [The First Time You Open It](#first-open)
     - [Where the App Lives](#menu-bar)
   - [First-Time Setup](#setup)
   - [Find Citations](#use)
@@ -100,16 +101,26 @@ To add to your balance, click your name at the bottom left of the website, choos
 
 ## Download and Install {#install}
 
-1. Open the [GLKB Cite download page](/cite) and click **Download for Mac**. A file called `GLKB-Cite-0.2.0.dmg` is saved to your **Downloads** folder. It is small, under 3 MB.
-2. Open your **Downloads** folder and double-click that file. A window called **GLKB Cite Installer** opens.
+1. Open the [GLKB Cite download page](/cite) and click **Download for Mac**. A file called `GLKB-Cite-1.0.0.dmg` is saved to your **Downloads** folder. It is small, about 4 MB.
+2. Open your **Downloads** folder and double-click that file. A window opens with the **GLKB Cite** icon and an **Applications** folder.
 3. In that window, drag the **GLKB Cite** icon onto the **Applications** folder next to it.
 4. Close the window.
-5. Open your **Applications** folder and double-click **GLKB Cite**. Open it from there, not from the installer window.
-6. The first time, your Mac may ask whether you are sure you want to open an app downloaded from the internet. Click **Open**.
+5. Open your **Applications** folder and double-click **GLKB Cite**. Open it from there, not from the disk image window.
 
 ![Installing takes one drag: the app's icon onto the Applications folder.](cite-02-install.svg)
 
-The app is signed by the University of Michigan and checked by Apple. Your Mac should open it without any warning about damage or an unknown developer. If you do see such a warning, stop and [tell us](/contact).
+### The First Time You Open It {#first-open}
+
+This version of GLKB Cite is a test build. Apple has not checked it yet, so the first time you open it, your Mac stops it and shows a message. You allow it once, and after that it opens like any other app.
+
+1. Your Mac says GLKB Cite was not opened, or that it is from an unidentified developer. Click **Done** or **OK**. Do not click **Move to Trash**.
+2. Open **System Settings** from the Apple menu at the top left of your screen, and choose **Privacy & Security**.
+3. Scroll down to **Security**. You will see a line saying that GLKB Cite was blocked. Click **Open Anyway** next to it.
+4. Your Mac asks for your password or Touch ID. Then it asks once more whether to open GLKB Cite. Click **Open Anyway** or **Open**.
+
+If you do not see **Open Anyway**, double-click **GLKB Cite** in your **Applications** folder once more, then look again. The button appears only after your Mac has stopped the app.
+
+If your Mac says the app is damaged, stop and [tell us](/contact). That message does not belong to this step.
 
 ### Where the App Lives {#menu-bar}
 
@@ -136,7 +147,7 @@ The first time you open GLKB Cite, a setup window appears. It has four steps and
 
 Apple calls this permission Accessibility. It is how one app is allowed to read text you selected in another. GLKB Cite never reads password boxes or other protected fields.
 
-**Step 3: Store your GLKB key.** Click in the box and paste your key with Command + V. Click **Save**, then **Continue**. The key is kept in your Mac's Keychain, the same protected place where your Mac keeps your saved passwords.
+**Step 3: Store your GLKB key.** Click in the box and paste your key with Command + V. Click **Save**, and the window moves on to the next step by itself. The key is kept in your Mac's Keychain, the same protected place where your Mac keeps your saved passwords.
 
 **Step 4: Your choices.** There are two switches. We suggest leaving both on.
 
@@ -281,11 +292,13 @@ GLKB found no papers for that sentence. Try a more specific sentence that states
 
 ### The Panel Opened Somewhere Unexpected {#panel-position}
 
-The panel opens at the top right of the screen you are working on. If you dragged it, it stays where you put it until you close it. Press Esc and search again to send it back to the corner.
+The first time you search after opening the app, the panel opens in the middle of the screen your pointer is on. After that it opens at the top right of that screen. If you dragged it, it stays where you put it until you close it. Press Esc and search again to send it back to the corner.
 
 ## Update or Remove {#update-remove}
 
 **To update,** first quit GLKB Cite from its menu at the top of your screen. Then download the newest version from the [download page](/cite) and install it the same way. When your Mac asks, choose to replace the old copy. Your settings and your key are kept.
+
+After an update, your Mac may ask again before it opens the new copy, as in [The First Time You Open It](#first-open). It may also stop letting the app read your selection. If the blue badge no longer appears, open **System Settings**, then **Privacy & Security**, then **Accessibility**, and turn the switch for **GLKB Cite** off and on again.
 
 **To remove the app,** open **Settings**, then **Literature**, and click **Remove** to delete your key from the Mac. Then quit GLKB Cite and drag it from your **Applications** folder to the Trash.
 

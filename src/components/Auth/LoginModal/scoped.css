@@ -220,3 +220,63 @@
 .privacy-text a:hover {
     color: var(--color-brand-primary);
 }
+
+/* Optional invite code, under the email form (src/components/Referral/useInviteCode.js). */
+.invite-code {
+    margin-top: 12px;
+    text-align: center;
+}
+
+.invite-code-toggle {
+    padding: 0;
+    border: none;
+    background: none;
+    font-family: 'Geist', sans-serif;
+    font-size: 12px;
+    color: var(--color-text-secondary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+.invite-code-toggle:hover {
+    color: var(--color-brand-primary);
+}
+
+.invite-code-label {
+    display: block;
+    margin-bottom: 6px;
+    text-align: left;
+    font-family: 'Geist', sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+}
+
+.invite-code-label span {
+    font-weight: 400;
+    color: var(--color-grey-400);
+}
+
+.login-input.invite-code-input {
+    letter-spacing: 0.06em;
+}
+
+.invite-code-hint {
+    min-height: 16px;
+    margin-top: 6px;
+    text-align: left;
+    font-family: 'Geist', sans-serif;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--color-text-secondary);
+}
+
+.invite-code-hint.is-invalid {
+    color: var(--color-status-error-text);
+}
+
+.invite-code-hint.is-valid,
+.invite-code-hint.is-stored {
+    color: var(--color-status-success);
+}

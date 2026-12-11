@@ -26,7 +26,7 @@ import {
 } from '../../service/Tier';
 import { CHAT_HOME_PATH } from '../../config/entryRoutes';
 import { fetchUsage } from '../../service/credits';
-import { ADD_FUNDS_URL, OAUTH_CONNECT_ENABLED } from '../../config/features';
+import { ADD_FUNDS_URL, isProductionSite, OAUTH_CONNECT_ENABLED } from '../../config/features';
 import { fetchBalance, fetchBilling, formatUsd } from '../../service/balance';
 import { DEFAULT_CREDITS_PER_USD, fetchTierPricing } from '../../service/serviceTiers';
 import { BillingDialog, BuyMoreDialog, LeavingDialog } from './Billing';
@@ -540,7 +540,12 @@ const AccountPage = () => {
                                         <button
                                             type="button"
                                             className="settings-row-action"
-                                            onClick={() => { trackGtagEvent('add_funds_click', { source: 'account_page' }); setDialog('leaving'); }}
+                                            onClick={() => {
+                                                if (isProductionSite()) {
+                                                    trackGtagEvent('add_funds_click', { source: 'account_page' });
+                                                }
+                                                setDialog('leaving');
+                                            }}
                                         >
                                             Add funds
                                         </button>

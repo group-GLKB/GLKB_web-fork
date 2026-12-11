@@ -38,6 +38,7 @@ const getPageTitleByPath = (pathname) => {
     if (pathname === CHAT_HOME_PATH || isConversationPath(pathname)) return 'AI Chat | GLKB';
     if (pathname.startsWith('/api-page')) return 'API | GLKB';
     if (pathname.startsWith('/account')) return 'Settings | GLKB';
+    if (pathname.startsWith('/admin/feedback')) return 'Feedback review | GLKB';
     if (pathname.startsWith('/privacy')) return 'Privacy Policy | GLKB';
     if (pathname.startsWith('/terms')) return 'Terms of Service | GLKB';
     if (pathname.replace(/\/+$/, '') === '/contact') return 'Contact Us | GLKB';

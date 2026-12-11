@@ -50,6 +50,8 @@ const BlogPost = React.lazy(() => import('./components/Blog/BlogPost'));
 const PrivacyPolicy = React.lazy(() => import('./components/PrivacyPolicy'));
 const TermsOfService = React.lazy(() => import('./components/TermsOfService'));
 const AccountPage = React.lazy(() => import('./components/AccountPage'));
+// The team's review of readers' feedback; the backend lets only operators read it.
+const FeedbackAdmin = React.lazy(() => import('./components/FeedbackAdmin'));
 const ApiDocsPage = React.lazy(() => import('./components/ApiDocs'));
 const ApiPage = React.lazy(() => import('./components/ApiPage'));
 const LiteratureReview = React.lazy(() => import('./components/LiteratureReview'));
@@ -242,6 +244,7 @@ function AppWithRoutes() {
                     <Route path="/history" element={<History />} />
                     <Route path="/library" element={<Library />} />
                     <Route path="/account" element={<AccountPage />} />
+                    <Route path="/admin/feedback" element={<FeedbackAdmin />} />
                     <Route path="/test-auth" element={<TestAuth />} />
 
                     {/* Authentication routes */}

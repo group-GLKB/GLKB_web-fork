@@ -8,8 +8,9 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import '@testing-library/jest-dom';
+import { trackGtagEvent } from '../../utils/gtag';
 
-const mockFeatures = { ADD_FUNDS_URL: 'https://store.example.edu/glkb' };
+const mockFeatures = { ADD_FUNDS_URL: 'https://store.example.edu/glkb', productionSite: false };
 const mockMoney = {
     balance: { balanceUsd: 100, purchasedCredits: 0 },
     usage: { remaining: 196, monthlyAllowance: 200, monthlyRemaining: 196, purchasedRemaining: 0, resetsAt: null, limitReached: false },
@@ -20,6 +21,7 @@ const mockMoney = {
 
 jest.mock('../../config/features', () => ({
     get ADD_FUNDS_URL() { return mockFeatures.ADD_FUNDS_URL; },
+    isProductionSite: () => mockFeatures.productionSite,
 }));
 jest.mock('../Auth/AuthContext', () => ({
     useAuth: () => ({
@@ -55,7 +57,7 @@ jest.mock('../../service/balance', () => {
         },
     };
 });
-jest.mock('../../utils/gtag', () => ({ trackGtagEvent: () => {} }));
+jest.mock('../../utils/gtag', () => ({ trackGtagEvent: jest.fn() }));
 jest.mock('../../service/referrals', () => ({
     fetchMyReferral: () => Promise.resolve(null),
 }));
@@ -108,7 +110,8 @@ it('says how many bought credits are left once there are some', async () => {
     expect(await screen.findByText('200 available')).toBeInTheDocument();
 });
 
-it('warns before sending the reader to the store, and opens it in a new tab', async () => {
+it.each([false, true])('opens the store after confirmation and only tracks clicks on production (production: %s)', async (productionSite) => {
+    mockFeatures.productionSite = productionSite;
     const open = jest.spyOn(window, 'open').mockImplementation(() => null);
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Add funds' }));
@@ -119,6 +122,9 @@ it('warns before sending the reader to the store, and opens it in a new tab', as
     fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
     expect(open).toHaveBeenCalledWith('https://store.example.edu/glkb', '_blank', 'noopener,noreferrer');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trackGtagEvent.mock.calls).toEqual(
+        productionSite ? [['add_funds_click', { source: 'account_page' }]] : [],
+    );
     open.mockRestore();
 });
 
