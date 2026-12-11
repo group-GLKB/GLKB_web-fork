@@ -3,8 +3,8 @@
  *
  * A chip reading "✦ GPT-6.1 Terra · Medium ▾" opens a menu of the models, then an "Effort ›" row
  * whose submenu lists the effort levels (service/effortLevels.js). Low, Medium and High run the
- * chat agent, Extra and Max deep research; a level the backend does not offer (or, for Low, High
- * and Max, glkb.org) is greyed out. Each model row's price is the chosen level's.
+ * chat agent, Extra and Max deep research; a level the backend does not offer (or, for Max,
+ * glkb.org) is greyed out. Each model row's price is the chosen level's.
  *
  * The menu hangs off the COMPOSER's edge, right-aligned to the chip: below the box on the home
  * page (`placement="down"`), above it at the foot of a conversation (`"up"`). `anchorRef` is the
