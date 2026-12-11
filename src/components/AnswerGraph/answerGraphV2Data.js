@@ -22,8 +22,8 @@ const V2_EFFORTS = new Set(['high', 'extra', 'max']);
 
 /**
  * Whether an answer asks for the answer graph: High, Extra or Max, a signed-in reader, a saved
- * conversation (a numeric history id) — and off glkb.org until the owner opens it there
- * (config/features.js). Low, Medium and guests keep the basic graph.
+ * conversation (a numeric history id), where `ANSWER_GRAPH_V2_ENABLED` is on (config/features.js;
+ * everywhere, glkb.org included, since 2026-12-11). Low, Medium and guests keep the basic graph.
  */
 export const wantsAnswerGraphV2 = ({ effort, isGuest, historyId }) => (
     ANSWER_GRAPH_V2_ENABLED
