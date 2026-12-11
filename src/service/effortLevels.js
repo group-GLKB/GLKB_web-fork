@@ -14,9 +14,10 @@
  * WHICH levels a question can be sent at is the backend's to say: `GET /credits/pricing` lists
  * them in an `efforts` block (fetched with the tiers, service/serviceTiers.js, and handed here by
  * `setServerEfforts`). A backend without the block knows only Medium and Extra, so that is all
- * that is offered — exactly the menu before 2026-11-05. Low, High and Max are in addition held
- * off glkb.org (`isProductionSite`) until the owner opens them there; on dev and localhost they
- * follow the block. Levels not offered stay listed, greyed out.
+ * that is offered — exactly the menu before 2026-11-05. On glkb.org (`isProductionSite`) Low and
+ * High follow the block too since 2026-12-11 (owner); before that they were held off it. Max stays
+ * off glkb.org whatever the block says, until the owner opens it there. On dev and localhost every
+ * level follows the block. Levels not offered stay listed, greyed out.
  *
  * The DEFAULT level of each pipeline (Medium, Extra) is never put on the wire (`effortForRequest`),
  * so a backend or agent that predates efforts sees exactly the request it always did.
@@ -98,7 +99,7 @@ const serverRow = (id) => (serverEfforts || []).find((row) => row.id === id) || 
  * the block arrives after load):
  *   no block           Medium, and Extra where Investigate is on — the menu before 2026-11-05;
  *   a block            the levels it marks enabled, Extra and Max only where Investigate is on,
- *                      and Low, High and Max only off glkb.org.
+ *                      and Max only off glkb.org (Low and High open there since 2026-12-11, owner).
  */
 export const enabledEfforts = () => {
     if (!serverEfforts) return [EFFORT_MEDIUM, ...(INVESTIGATE_ENABLED ? [EFFORT_EXTRA] : [])];
@@ -106,7 +107,7 @@ export const enabledEfforts = () => {
     return EFFORT_IDS.filter((id) => {
         if (!serverRow(id)?.enabled) return false;
         if (isDeepEffort(id) && !INVESTIGATE_ENABLED) return false;
-        if (!isDefaultEffort(id) && production) return false;
+        if (id === EFFORT_MAX && production) return false;
         return true;
     });
 };

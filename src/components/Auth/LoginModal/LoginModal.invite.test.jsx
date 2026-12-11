@@ -13,7 +13,7 @@ const mockState = { checks: [], results: {}, logins: [] };
 jest.mock('../AuthContext', () => ({
     useAuth: () => ({
         login: (email) => {
-            mockState.logins.push({ email, storedCode: localStorage.getItem('glkb_referral_code') });
+            mockState.logins.push({ email, storedCode: globalThis.localStorage.getItem('glkb_referral_code') });
             return Promise.resolve({ success: true });
         },
         loginWithGoogle: () => Promise.resolve({ success: true }),

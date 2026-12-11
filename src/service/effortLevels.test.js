@@ -4,7 +4,8 @@
  *
  * The gating is what makes the web safe to ship ahead of the backend: dev's backend has no
  * `efforts` block yet, and until it does the composers must offer Medium and Extra only — the
- * menu as it was. glkb.org keeps Low, High and Max off whatever the block says.
+ * menu as it was. On glkb.org Low and High follow the block (since 2026-12-11, owner); Max stays
+ * off there whatever the block says.
  */
 let mockProduction = false;
 jest.mock('../config/features', () => ({
@@ -75,11 +76,22 @@ describe('which levels are offered', () => {
         expect(enabledEfforts()).toEqual(['low', 'medium', 'extra', 'max']);
     });
 
-    it('on glkb.org, never Low, High or Max, whatever the block says', () => {
+    it('on glkb.org, Low and High follow the block, and Max is never offered', () => {
         mockProduction = true;
         setServerEfforts(BLOCK);
+        expect(enabledEfforts()).toEqual(['low', 'medium', 'high', 'extra']);
+        expect(isEffortEnabled('max')).toBe(false);
+        expect(effortsExpanded()).toBe(true);
+        setServerEfforts(BLOCK.map((row) => (['low', 'high'].includes(row.id) ? { ...row, enabled: false } : row)));
         expect(enabledEfforts()).toEqual(['medium', 'extra']);
         expect(effortsExpanded()).toBe(false);
+    });
+
+    it('on glkb.org, a stored Max falls back to the default', () => {
+        mockProduction = true;
+        localStorage.setItem('glkb_effort', 'max');
+        setServerEfforts(BLOCK);
+        expect(getEffortPref()).toBe(DEFAULT_EFFORT);
     });
 
     it('re-reads a stored level the block makes available, and drops one it does not', () => {
