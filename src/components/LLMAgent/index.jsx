@@ -157,7 +157,7 @@ import {
   toggleConversationBookmark,
 } from '../../utils/conversationBookmarks';
 import { createQuerySubmitSuccessTracker, trackGtagEvent } from '../../utils/gtag';
-import { CREDITS_PURCHASE_URL, INVESTIGATE_ENABLED, SIDE_CHAT_ENABLED } from '../../config/features';
+import { CREDITS_PURCHASE_URL, INVESTIGATE_ENABLED, SIDE_CHAT_ENABLED, SUGGESTIONS_ENABLED } from '../../config/features';
 import {
     isSideChatShortcut,
     runProgressLines,
@@ -8191,8 +8191,10 @@ function LLMAgent({ isRouteActive = true }) {
                                                         <Box className="llm-header-actions">
                                                         {/* Suggestions about this conversation (2026-12-10):
                                                             signed-in readers only, since the backend
-                                                            records whose suggestion it is. */}
-                                                        {!authLoading && isAuthenticated && (
+                                                            records whose suggestion it is. Off on
+                                                            glkb.org until its backend has
+                                                            /suggestions (SUGGESTIONS_ENABLED). */}
+                                                        {SUGGESTIONS_ENABLED && !authLoading && isAuthenticated && (
                                                             <MuiButton
                                                                 className={`llm-header-side-chat llm-header-suggestion${useMobileReferencesDrawer ? ' mobile' : ''}`}
                                                                 onClick={handleOpenSuggestion}
