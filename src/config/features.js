@@ -155,3 +155,14 @@ export const SIDE_CHAT_ENABLED = !isProductionSite();
  * here at all). Connected apps hides itself when its list cannot be read.
  */
 export const OAUTH_CONNECT_ENABLED = !isProductionSite();
+
+/**
+ * Whether a chat's header offers "Suggestions" (components/LLMAgent/SuggestionDialog.jsx,
+ * service/Suggestions.js; backend `POST /api/v1/suggestions`, added 2026-12-10).
+ *
+ *   !isProductionSite()   on for dev.glkb.org and localhost, off on glkb.org (current since
+ *                         2026-12-10: the production backend has no `/suggestions` yet, so every
+ *                         suggestion sent from glkb.org would fail)
+ *   true                  on everywhere, once the production backend has POST /api/v1/suggestions
+ */
+export const SUGGESTIONS_ENABLED = !isProductionSite();
