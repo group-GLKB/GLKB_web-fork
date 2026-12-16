@@ -3,8 +3,8 @@ export const DOC_SLUGS = ['overview', 'quickstart', 'authentication', 'billing-a
     'how-glkb-works', 'choosing-an-endpoint', 'running-many-questions', 'prompt-templates',
     'mcp-connector', 'gene-list-prioritization', 'annotating-experimental-results',
     'drug-target-investigation', 'variant-and-gwas-interpretation', 'use-case-gallery',
-    'ask', 'stream', 'investigate', 'cite', 'side-chat', 'models', 'knowledge-graph-search',
-    'errors'];
+    'effort-levels', 'ask', 'stream', 'collecting-results', 'cite', 'side-chat', 'models',
+    'knowledge-graph-search', 'errors'];
 export const BLOG_SLUGS = ['glkb-cite', 'glkb-knowledge-graph', 'investigate-auditable-research', 'literature-review'];
 export const normalizeSeoPath = path => path.replace(/\/+$/, '') || '/';
 export const canonicalPathFor = path => {

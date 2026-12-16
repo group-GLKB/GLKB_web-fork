@@ -44,7 +44,9 @@ def ask(question, max_articles=8):
     for attempt in range(4):
         r = session.post(f"{BASE_URL}/api-key-agent/ask",
                          json={"question": question, "max_articles": max_articles}, timeout=600)
-        if r.status_code == 429 or r.status_code >= 500:
+        busy = r.status_code == 429 or r.status_code >= 500 or (
+            r.status_code == 402 and r.json()["detail"].get("reserved_by_running_calls"))
+        if busy:                                  # wait for running calls, then try again
             time.sleep(5 * 2 ** attempt)
             continue
         r.raise_for_status()
@@ -86,7 +88,7 @@ with ThreadPoolExecutor(max_workers=5) as pool, open("target_dossiers.csv", "w",
 
 ## Going deeper on the best candidates
 
-A one-paragraph dossier is a first pass. For the few targets that come out on top, run an [Investigate](/api-docs/investigate) report: "What is the evidence that inhibiting DYRK1A improves beta-cell mass in type 2 diabetes, and what are the safety concerns?" It reads far more of the literature and says where studies disagree.
+A one-paragraph dossier is a first pass. For the few targets that come out on top, ask for a research report with `"effort": "extra"`: "What is the evidence that inhibiting DYRK1A improves beta-cell mass in type 2 diabetes, and what are the safety concerns?" A report reads far more of the literature and says where studies disagree. It takes several minutes, so start it with [Stream](/api-docs/stream) and [collect it](/api-docs/collecting-results) if the connection drops. See [Effort levels](/api-docs/effort-levels).
 
 [[[glkb-info]]]Beyond kinases
 The same question works for receptors, epigenetic enzymes, secreted factors or any other kind of target. Change the disease context and the list.

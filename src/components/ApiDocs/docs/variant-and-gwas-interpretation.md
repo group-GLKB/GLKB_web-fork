@@ -42,7 +42,9 @@ def ask(question, max_articles=8):
     for attempt in range(4):
         r = session.post(f"{BASE_URL}/api-key-agent/ask",
                          json={"question": question, "max_articles": max_articles}, timeout=600)
-        if r.status_code == 429 or r.status_code >= 500:
+        busy = r.status_code == 429 or r.status_code >= 500 or (
+            r.status_code == 402 and r.json()["detail"].get("reserved_by_running_calls"))
+        if busy:                                  # wait for running calls, then try again
             time.sleep(5 * 2 ** attempt)
             continue
         r.raise_for_status()

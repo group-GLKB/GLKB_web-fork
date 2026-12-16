@@ -1,5 +1,5 @@
 # Stream
-### The same answer as Ask, sent piece by piece while it is written.
+### The same answer or report as Ask, with progress while GLKB works.
 
 ## Request
 
@@ -9,47 +9,63 @@ Authorization: Bearer <your key>
 Content-Type: application/json
 ```
 
-The body is the same as [Ask](/api-docs/ask): `question`, and optionally `max_articles`, `model` and `filters`.
+The body is the same as [Ask](/api-docs/ask#request): `question`, and optionally `effort`, `model`, `max_articles`, `session_id`, `filters`, `ranking_mode` and `force_full_research`. Stream works at every level, and it is the best way to run Extra (see [Effort levels](/api-docs/effort-levels)).
 
 ## How the stream looks
 
-The response is a [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) stream. Each message is one line that starts with `data: `, followed by a JSON object, and a blank line:
+The response is a [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) stream. Each message is one line that starts with `data: `, then a JSON object, then a blank line:
 
 ```
-data: {"step": "Started", "run_id": "9f1c...", "session_id": "stream_3a7b..."}
+data: {"step": "Started", "session_id": "tp53-apoptosis-02"}
 
-data: {"step": "Understanding the question", "type": "progress", "phase": "planning", "label": "Understanding the question", "percent": 5}
+data: {"step": "Searching for relevant articles", "type": "progress", "phase": "searching", "label": "Searching PubMed", "percent": 25, "detail": {"percent": 25}}
 
-data: {"step": "Delta", "block": 2, "delta": "TP53 promotes apoptosis mainly by "}
+data: {"step": "Delta", "block": 4, "delta": "TP53 promotes apoptosis mainly by "}
 
-data: {"step": "Complete", "response": "TP53 promotes ...", "references": [...], "usage": {...}}
+data: {"step": "Complete", "done": true, "response": "TP53 promotes ...", "references": [...], "usage": {...}}
 ```
 
-Lines that start with `:` (such as `: keepalive`) are sent every 15 seconds while GLKB is busy. They only keep the connection open; ignore them.
+A line that starts with `:` (`: keepalive`) arrives about every 15 seconds when nothing else does. It only keeps the connection open; ignore it.
 
 A browser's built-in `EventSource` cannot send a POST or an `Authorization` header, so read the stream with `fetch`, `requests` or a similar client. Call it from your server, not from a browser (see [Authentication](/api-docs/authentication)).
 
-## Messages you will see
+## Messages at every level
 
-| `step` | What it means | What to do |
+| Message | How to spot it | What it holds | What to do |
+| --- | --- | --- | --- |
+| Started | `step` is `Started` | `session_id`. At Extra, also `run_id`. | Keep both. At Extra you need them to [collect the report](/api-docs/collecting-results) if the connection drops. |
+| Progress | `type` is `progress` | `phase`, a readable `label`, a rough `percent`, and `detail` with counts (and, at Extra, the papers being read). | Show the label, if you like. |
+| Delta | `step` is `Delta` | `block` and `delta`, a new piece of text. | Build a preview (see below). |
+| Complete | `step` is `Complete` | The result: `response`, `references`, `citations`, `direct_citations`, `session_id`, `effort`, `model`, `route`, `usage` and `execution_time` (seconds). The same fields as [Ask](/api-docs/ask#response), with `response` in place of `answer`. It also has `run_id`: at Extra, the same ID `Started` gave you; at Low, Medium and High, `null`. | This is the result. You are charged now. |
+| Error | `step` is `Error` | `error`, a sentence that says what happened, and `billing` (`charged_usd` is `0`). | Nothing is charged. Try again later. |
+
+`phase` is one of `queued` (waiting for a free slot when GLKB is busy), `planning`, `searching`, `screening`, `reading`, `analyzing`, `writing`, `verifying`, `finalizing` and `summary` (the last message of a report, with the totals).
+
+## Messages at Low, Medium and High
+
+| Message | How to spot it | What it holds |
 | --- | --- | --- |
-| `Started` | GLKB has started on your question. | Keep `run_id` if you want to look the answer up later. |
-| a progress label, with `"type": "progress"` | What GLKB is doing now: `phase` (`planning`, `searching`, `reading`, `writing`, `finalizing`), a readable `label` and a rough `percent`. | Show the label to the user, if you like. |
-| `Waiting in queue` (`"type": "progress"`, phase `queued`) | GLKB is busy and your question is waiting for a free slot. | Wait. |
-| `Thinking` | A short opening line shown while GLKB starts. It is not part of the answer. | Show it or ignore it. Never add it to the answer. |
-| `Delta` | A new piece of text. `delta` holds the new characters only. | Append it to the text of the same `block` (see below). |
-| `Answer` | The finished answer text (`response`), sent just before `Complete`. | Replace what you built from `Delta`s with it. |
-| `Complete` | The final message: `response`, `references` and `usage`, like Ask's `answer`, `references` and `usage`. | This is the result. The call is charged now. |
-| `Error` | GLKB could not answer. `error` says why. | Nothing is charged. Try again later. |
-| `Processing` | Internal notes on the searches GLKB runs. | Ignore. The content may change at any time. |
+| Thinking | `type` is `thinking` | `delta`: a short note on what GLKB is doing. Not part of the answer; never add it to the answer. |
+| Answer | `type` is `answer` | `response`: the finished answer text, sent just before `Complete`. |
 
-**Building the text from `Delta`s.** While GLKB searches, it sometimes writes a sentence about what it is about to do. That text arrives in `Delta`s too, with a lower `block` number. When `block` goes up, drop what you have and start again: only the highest `block` is the answer.
+**Building the text from `Delta`s.** While GLKB searches, it sometimes writes a sentence about what it will do next. That text also arrives in `Delta`s, with a lower `block` number. When `block` goes up, drop what you have and start again: only the highest `block` is the answer.
 
-**How a stream ends.** A good stream ends with `Complete`. If it ends with `Error`, or the connection closes without `Complete`, the call failed and you are not charged.
+## Messages at Extra
 
-`Complete` also carries other fields (for example `direct_citations`, which places each citation in the text, and `kg_query_list`). They are used by the GLKB website and may change; rely on `response`, `references` and `usage`.
+| Message | How to spot it | What it holds |
+| --- | --- | --- |
+| Question rewritten | `type` is `question_rewritten` | On a follow-up: the question as you sent it (`original`) and as GLKB understood it with the conversation in mind (`question`). |
+| Follow-up route | `type` is `followup_route` | On a follow-up: `route`, how GLKB will answer it (see [Follow-up questions](/api-docs/ask#follow-up-questions)), and a short `reason`. |
+
+At Extra, each `Delta` is one finished section of the report, in order. Treat them as a preview: the final report in `Complete` can have more.
+
+## How a stream ends
+
+A good stream ends with `Complete`. If it ends with `Error`, or the connection closes before `Complete`, the call failed and you are not charged.
 
 ## Example
+
+The same code works at every level. Change `effort` to try another one.
 
 ```python
 import json
@@ -59,7 +75,7 @@ import requests
 response = requests.post(
     "{{API_BASE_URL}}/api-key-agent/stream",
     headers={"Authorization": f"Bearer {os.environ['GLKB_API_KEY']}"},
-    json={"question": "What is the role of TP53 in apoptosis?", "max_articles": 5},
+    json={"question": "What is the role of TP53 in apoptosis?", "effort": "medium", "max_articles": 5},
     stream=True,
     timeout=600,
 )
@@ -71,7 +87,9 @@ for line in response.iter_lines(decode_unicode=True):
         continue                          # blank lines and ": keepalive"
     frame = json.loads(line[len("data: "):])
     step = frame.get("step")
-    if frame.get("type") == "progress":
+    if step == "Started":
+        print("session_id:", frame["session_id"], "run_id:", frame.get("run_id"))
+    elif frame.get("type") == "progress":
         print(f"[{frame.get('percent') or 0:>3}%] {frame.get('label')}")
     elif step == "Delta":
         if frame["block"] != block:       # a new block replaces the old text
@@ -81,7 +99,7 @@ for line in response.iter_lines(decode_unicode=True):
         result = frame
         break
     elif step == "Error":
-        raise RuntimeError(frame.get("error"))
+        raise RuntimeError(frame["error"])
 
 if result is None:
     raise RuntimeError("The stream ended without an answer; nothing was charged.")
@@ -91,8 +109,13 @@ print("Charged:", result["usage"]["charged_usd"], "USD")
 
 ## Closing the stream early
 
-If you close the connection after `Started`, GLKB has already begun working, and the call is charged a flat **$0.05**. Closing before `Started` costs nothing.
+If you close the connection after `Started`, GLKB keeps working. It finishes the answer or report and charges what it really cost. If the run fails, nothing is charged.
+
+- **At Extra** you can still get the report: [collect it](/api-docs/collecting-results) with the `run_id` or `session_id`.
+- **At Low, Medium and High** the answer cannot be collected later. If you do not want it, it is better not to start the call.
+
+Until the run finishes, it still counts as a call in progress, and a new question in the same conversation gets `409 session_busy`.
 
 ## Errors before the stream starts
 
-A refused request is answered with an ordinary HTTP error, not a stream: `401`/`403` for the key, `402` for the balance or spend limit, `422` for the body, `429` when the key already has 10 calls running. See [Errors](/api-docs/errors).
+A refused request gets an ordinary HTTP error, not a stream: `400` for a level or model that is not available, `401`/`403` for the key, `402` for the balance or spend limit, `409` when the conversation is busy, `422` for the body, `429` when too many calls are running. See [Errors](/api-docs/errors).

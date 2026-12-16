@@ -2,9 +2,11 @@
  * The API documentation's pages, in the order the sidebar lists them.
  *
  * Rewritten on 2026-12-16 against the API the backend actually serves (glkb-backend
- * app/api/v1/api_key_agent.py: /api-key-agent/ask, /stream, /investigate*, /cite, /side-chat).
- * The pages before documented a batch endpoint that never existed. Every slug must also be in
- * config/publicSeo.js DOC_SLUGS, or the build stops.
+ * app/api/v1/api_key_agent.py), and again the same day when that API was rebuilt around one
+ * agent with five effort levels: /api-key-agent/ask and /stream take `effort` (low, medium,
+ * high, extra, max), /run collects an extra / max report, /cite and /side-chat are unchanged,
+ * and /investigate* is gone. Every slug must also be in config/publicSeo.js DOC_SLUGS, or the
+ * build stops.
  */
 import annotatingExperimentalResultsMd
   from './docs/annotating-experimental-results.md';
@@ -13,11 +15,12 @@ import authenticationMd from './docs/authentication.md';
 import billingAndLimitsMd from './docs/billing-and-limits.md';
 import choosingAnEndpointMd from './docs/choosing-an-endpoint.md';
 import citeMd from './docs/cite.md';
+import collectingResultsMd from './docs/collecting-results.md';
 import drugTargetInvestigationMd from './docs/drug-target-investigation.md';
+import effortLevelsMd from './docs/effort-levels.md';
 import errorsMd from './docs/errors.md';
 import geneListPrioritizationMd from './docs/gene-list-prioritization.md';
 import howGlkbWorksMd from './docs/how-glkb-works.md';
-import investigateMd from './docs/investigate.md';
 import knowledgeGraphSearchMd from './docs/knowledge-graph-search.md';
 import mcpConnectorMd from './docs/mcp-connector.md';
 import modelsMd from './docs/models.md';
@@ -74,7 +77,7 @@ export const DOCS_CATEGORIES = [
                 slug: 'choosing-an-endpoint',
                 title: 'Choosing an endpoint',
                 markdown: choosingAnEndpointMd,
-                description: 'Ask, Stream, Investigate, Cite or Side chat: which one fits your job.',
+                description: 'Ask, Stream, Cite or Side chat, and which effort level: what fits your job.',
             },
             {
                 slug: 'running-many-questions',
@@ -137,22 +140,28 @@ export const DOCS_CATEGORIES = [
         label: 'API Reference',
         pages: [
             {
+                slug: 'effort-levels',
+                title: 'Effort levels',
+                markdown: effortLevelsMd,
+                description: 'Low, Medium, High, Extra, Max: what each level does, how long it takes and what it costs.',
+            },
+            {
                 slug: 'ask',
                 title: 'Ask',
                 markdown: askMd,
-                description: 'POST /api-key-agent/ask: a cited answer as one JSON response.',
+                description: 'POST /api-key-agent/ask: a cited answer or report as one JSON response.',
             },
             {
                 slug: 'stream',
                 title: 'Stream',
                 markdown: streamMd,
-                description: 'POST /api-key-agent/stream: the same answer, streamed as it is written.',
+                description: 'POST /api-key-agent/stream: the same, with progress while GLKB works.',
             },
             {
-                slug: 'investigate',
-                title: 'Investigate',
-                markdown: investigateMd,
-                description: 'POST /api-key-agent/investigate: a deep-research report, streamed or polled.',
+                slug: 'collecting-results',
+                title: 'Collecting results',
+                markdown: collectingResultsMd,
+                description: 'GET /api-key-agent/run: collect an Extra report by its run ID or conversation.',
             },
             {
                 slug: 'cite',

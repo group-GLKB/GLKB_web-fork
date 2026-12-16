@@ -255,7 +255,8 @@ const UseCaseGallery = () => {
                         Each entry below is a use case: who it is for, what you send, and a
                         question to adapt. Run any of them like the four main guides: put each
                         item of your list into the question where it says {'{item}'} and send
-                        one Ask call per item.
+                        one Ask call per item. The default effort level, medium, suits most of
+                        them; use low for a quick first pass over a long list.
                     </p>
                 </header>
 

@@ -44,7 +44,9 @@ def ask(question, max_articles=5):
     for attempt in range(4):
         r = session.post(f"{BASE_URL}/api-key-agent/ask",
                          json={"question": question, "max_articles": max_articles}, timeout=600)
-        if r.status_code == 429 or r.status_code >= 500:
+        busy = r.status_code == 429 or r.status_code >= 500 or (
+            r.status_code == 402 and r.json()["detail"].get("reserved_by_running_calls"))
+        if busy:                                  # wait for running calls, then try again
             time.sleep(5 * 2 ** attempt)
             continue
         r.raise_for_status()
@@ -88,5 +90,5 @@ with ThreadPoolExecutor(max_workers=5) as pool, open("deg_annotations.csv", "w",
 A table with one row per gene, its four notes and the PMIDs behind them. Well-studied stress genes such as TXNIP and DDIT3 get detailed notes; a gene with little literature gets "none found", which is useful in itself: it tells you where the open questions are.
 
 [[[glkb-info]]]Sort first, then go deep
-For a long list, run a short first question on every gene ("Is {item} known to have any role in pancreatic islets? Answer yes or no, with one sentence."), preferably with the cheaper `gpt-6-luna` model. Then run the full annotation only on the genes with a "yes".
+For a long list, run a short first question on every gene ("Is {item} known to have any role in pancreatic islets? Answer yes or no, with one sentence.") at `"effort": "low"`, and if you like with the cheaper `gpt-6-luna` model. Then run the full annotation only on the genes with a "yes".
 [[[/glkb-info]]]

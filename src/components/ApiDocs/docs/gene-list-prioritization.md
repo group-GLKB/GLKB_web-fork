@@ -57,7 +57,9 @@ def ask(question, max_articles=5):
     for attempt in range(4):
         r = session.post(f"{BASE_URL}/api-key-agent/ask",
                          json={"question": question, "max_articles": max_articles}, timeout=600)
-        if r.status_code == 429 or r.status_code >= 500:
+        busy = r.status_code == 429 or r.status_code >= 500 or (
+            r.status_code == 402 and r.json()["detail"].get("reserved_by_running_calls"))
+        if busy:                                  # wait for running calls, then try again
             time.sleep(5 * 2 ** attempt)
             continue
         r.raise_for_status()
@@ -102,7 +104,7 @@ with ThreadPoolExecutor(max_workers=5) as pool, open("scores.csv", "w", newline=
 
 ## What to expect
 
-Each gene takes 20 to 60 seconds and usually costs a few cents, so 1,000 genes cost tens of dollars. Five at a time, that is a few hours of running. Try 10 genes whose scores you can judge yourself before running the whole list, and read the cited papers behind the top scores before acting on them.
+At the default level, `medium`, each gene takes 25 to 45 seconds and usually costs $0.03 to $0.08, so 1,000 genes cost about $60. Five at a time, that is a few hours of running. For a faster first pass, add `"effort": "low"` to the request body, or try the cheaper `gpt-6-luna` model (see [Effort levels](/api-docs/effort-levels) and [Models](/api-docs/models)). Try 10 genes whose scores you can judge yourself before running the whole list, and read the cited papers behind the top scores before acting on them.
 
 [[[glkb-info]]]Fewer, longer calls
 You can put several genes in one question ("Score each of these 10 genes ...") to make fewer calls. Each answer then shares its citations across the genes, and a gene with little literature can get a thin answer. Compare a sample with one-gene-per-call results before you rely on it.

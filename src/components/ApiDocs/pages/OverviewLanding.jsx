@@ -33,7 +33,8 @@ const FormatImageBreakLeftSymbolIcon = ({ className, sx }) => (
 // What the API is for, in the reader's terms. Rewritten 2026-12-16 against the real API: the
 // claims before ("1,500 genes in ~30 minutes", "consistent output every time", "never
 // fabricated") described a batch endpoint that did not exist and promised what a language
-// model cannot.
+// model cannot. Updated the same day for the rebuilt API: one agent, with an effort level per
+// question, from a quick answer to a research report.
 const WHY_GLKB_ITEMS = [
     {
         title: 'Cited answers',
@@ -52,7 +53,7 @@ const WHY_GLKB_ITEMS = [
     },
     {
         title: 'Pay per call',
-        body: 'Each call costs what it took to run, usually a few cents. A call that fails costs nothing.',
+        body: 'Each call costs what it took to run: a few cents for an answer, about $0.10 to $0.30 for a research report. A call that fails costs nothing.',
         icon: PaidOutlinedIcon,
     },
 ];
@@ -95,7 +96,7 @@ export const OVERVIEW_SEARCH_SECTIONS = [
         anchorId: 'glkb-api',
         heading: 'GLKB API',
         text:
-            'Ask GLKB a biomedical question from your own code and get back an answer that cites the PubMed papers it rests on. Send one question, or one per gene, variant or drug in a list. GLKB draws on 41.2M+ papers and a knowledge graph of 3.71M+ biomedical terms.',
+            'Ask GLKB a biomedical question from your own code and get back an answer that cites the PubMed papers it rests on. Choose how deep it goes: a cited answer in seconds, or a research report in minutes. Send one question, or one per gene, variant or drug in a list. GLKB draws on 41.2M+ papers and a knowledge graph of 3.71M+ biomedical terms.',
     },
     {
         anchorId: 'beyond-manual-review',
@@ -236,9 +237,11 @@ const OverviewLanding = ({ navigate }) => {
                             <h1>GLKB API</h1>
                             <p>
                                 Ask GLKB a biomedical question from your own code and get back an
-                                answer that cites the PubMed papers it rests on. Send one question, or
-                                one per gene, variant or drug in a list. GLKB draws on 41.2M+ papers
-                                and a knowledge graph of 3.71M+ biomedical terms.
+                                answer that cites the PubMed papers it rests on. Choose how deep it
+                                goes: a cited answer in seconds, or a research report in minutes.
+                                Send one question, or one per gene, variant or drug in a list. GLKB
+                                draws on 41.2M+ papers and a knowledge graph of 3.71M+ biomedical
+                                terms.
                             </p>
                             <div className="api-docs-overview-actions">
                                 <button

@@ -27,13 +27,16 @@ Cite the papers each line rests on."""
 
 The answer still cites as it always does: each claim is followed by a PubMed link and a `[[cN]]` marker, and the `## Citations` block follows the answer. Cut the text at `## Citations` before you parse the lines. Take the PMIDs from `references`, which is already structured, rather than from the text.
 
+Structured output works at Low, Medium and High. A report from Extra always has its own sections, so ask for a format only at the answer levels.
+
 ## Good habits
 
 - **Be explicit about length and format.** "In 2 sentences", "a table with columns gene, finding, year", "one line per field".
 - **Say what to write when there is nothing.** "or `none found`" gives you a value you can filter on.
 - **Name the context.** "in pancreatic beta cells", "in human studies", "since 2020". The search follows the question.
 - **Keep one question per call.** "What does X do, and what drugs target it, and is it a biomarker?" gets a long answer that covers each part thinly.
-- **Use `max_articles`** to bound how many papers come back in `references` (1 to 30, default 30).
+- **Match the level to the template.** A short, fixed-format answer rarely needs more than `low` or `medium`. Use `high` when each item needs a careful look. See [Effort levels](/api-docs/effort-levels).
+- **Use `max_articles`** to bound how many papers the answer draws on (1 to 30 at Low, Medium and High; default 30).
 
 ## Calibration anchors
 
