@@ -249,13 +249,13 @@ const UseCaseGallery = () => {
                 <header className="api-docs-gallery-header">
                     <h1>Use Case Gallery</h1>
                     <p>
-                        Twelve more workflows, one batch endpoint.
+                        Twelve more workflows to adapt.
                     </p>
                     <p>
-                        Each entry below is a complete use case: audience, what you send,
-                        and a prompt sketch ready to adapt. The infrastructure is identical
-                        to the four main guides: a list of items, a prompt template,
-                        and a streaming batch request.
+                        Each entry below is a use case: who it is for, what you send, and a
+                        question to adapt. Run any of them like the four main guides: put each
+                        item of your list into the question where it says {'{item}'} and send
+                        one Ask call per item.
                     </p>
                 </header>
 

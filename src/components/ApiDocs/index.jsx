@@ -36,6 +36,7 @@ import OverviewLanding, {
   OVERVIEW_SEARCH_SECTIONS,
 } from './pages/OverviewLanding';
 import UseCaseGallery, { USE_CASE_SECTIONS } from './pages/UseCaseGallery';
+import { fillDocsPlaceholders } from './docsPlaceholders';
 
 const docsPages = flattenDocsPages(DOCS_CATEGORIES);
 const firstPageSlug = docsPages[0]?.slug || 'overview';
@@ -299,7 +300,7 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
     const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
     const [searchOverlayOpen, setSearchOverlayOpen] = useState(false);
     const [pendingSearchJump, setPendingSearchJump] = useState(null);
-    const [markdownContent, setMarkdownContent] = useState(initialMarkdown);
+    const [markdownContent, setMarkdownContent] = useState(() => fillDocsPlaceholders(initialMarkdown));
     const [activeHeadingId, setActiveHeadingId] = useState('');
     const [indexMenuOpen, setIndexMenuOpen] = useState(false);
     const indexMenuTimersRef = useRef({ open: null, close: null });
@@ -467,11 +468,11 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
 
                 let source = '';
                 if (page.markdownInline) {
-                    source = page.markdownInline;
+                    source = fillDocsPlaceholders(page.markdownInline);
                 } else if (page.markdown) {
                     try {
                         const response = await fetch(resolveMarkdownAssetUrl(page.markdown));
-                        source = await response.text();
+                        source = fillDocsPlaceholders(await response.text());
                     } catch {
                         source = '';
                     }
@@ -710,7 +711,7 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
         }
 
         if (activePage.markdownInline) {
-            setMarkdownContent(activePage.markdownInline);
+            setMarkdownContent(fillDocsPlaceholders(activePage.markdownInline));
             return;
         }
 
@@ -723,7 +724,7 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
         fetch(resolveMarkdownAssetUrl(activePage.markdown))
             .then((response) => response.text())
             .then((text) => {
-                if (isAlive) setMarkdownContent(text);
+                if (isAlive) setMarkdownContent(fillDocsPlaceholders(text));
             })
             .catch(() => {
                 if (isAlive) {

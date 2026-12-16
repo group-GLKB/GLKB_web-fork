@@ -1,74 +1,99 @@
-# Get Started with GLKB
+# Quickstart
+### Create a key and get your first cited answer.
 
-### Make your first API call with the GLKB API.
+## Before you start
 
-## Prerequisites
+You need three things:
 
-You will need a GLKB account. If you don't have one yet, [sign up here](/login).
+- **A GLKB account.** Sign in on the GLKB site.
+- **Money in your API balance.** API calls are paid from your account's dollar balance, at what each call costs GLKB to run. A typical answer costs a few cents. See [Billing and limits](/api-docs/billing-and-limits).
+- **curl, or Python 3 with `requests`** (`pip install requests`).
 
-## Get your API keys
+## 1. Create a key
 
-Log in to the GLKB Dashboard and navigate to API -> API Keys.
+Open the [API page](/api-page) and choose **Create key**. Copy the key when it is shown: GLKB shows a key in full only once.
 
-Store it as an environment variable.
+Keep it in an environment variable rather than in your code:
 
 ```bash
-export GLKB_API_KEY="your-api-key-here"
+export GLKB_API_KEY="glkb_dev_..."
 ```
 
-## Your first call
+[[[glkb-info]]]Keep keys on the server
+Anyone who has your key can spend your balance. Never put it in browser code, a mobile app or a public repository. If a key leaks, disable or delete it on the API page.
+[[[/glkb-info]]]
 
-The example below runs the GLKB agent across five cancer genes and asks for a two-sentence literature summary with citations. This uses the requests library. Install it with pip install requests if you don't have it.
+## 2. Ask a question
+
+Every request goes to `{{API_BASE_URL}}` and carries the key in the `Authorization` header.
+
+```bash
+curl -s -X POST "{{API_BASE_URL}}/api-key-agent/ask" \
+  -H "Authorization: Bearer $GLKB_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "What is the role of TP53 in apoptosis?", "max_articles": 5}'
+```
+
+The same call in Python:
 
 ```python
-import json
 import os
 import requests
 
-BASE_URL = "https://api.glkb.dev"  # DEV: replace with production base URL
+BASE_URL = "{{API_BASE_URL}}"
 API_KEY = os.environ["GLKB_API_KEY"]
 
-ITEMS = ["TP53", "KRAS", "BRCA1", "EGFR", "MYC"]
-PROMPT = "In 2 sentences, what is the role of {item} in cancer? Give up to 2 PMIDs."
+response = requests.post(
+    f"{BASE_URL}/api-key-agent/ask",
+    headers={"Authorization": f"Bearer {API_KEY}"},
+    json={"question": "What is the role of TP53 in apoptosis?", "max_articles": 5},
+    timeout=600,
+)
+response.raise_for_status()
+result = response.json()
 
-with requests.post(
-    f"{BASE_URL}/apps/glkb/users/me/batch",  # DEV: confirm URL structure
-    headers={
-        "Authorization": f"Bearer {API_KEY}",  # DEV: confirm header name/format
-        "Content-Type": "application/json",
-    },
-    json={
-        "items": ITEMS,
-        "prompt_template": PROMPT,
-        "concurrency": 5,
-    },
-    stream=True,
-    timeout=300,
-) as response:
-    response.raise_for_status()
-    for line in response.iter_lines():
-        if line and line.startswith(b"data:"):
-            event = json.loads(line[5:])
-            if event.get("status") == "done":
-                print(f"{event['item']}: {event['response']}")
-            elif event.get("status") == "complete":
-                print(f"Done - {event['succeeded']}/{event['total']} succeeded")
+print(result["answer"])
+for ref in result["references"]:
+    print(ref["pmid"], ref["title"])
+print("Charged:", result["usage"]["charged_usd"], "USD")
 ```
 
-The API responds as a stream. Results arrive one at a time as each gene finishes, rather than all at once at the end. Each result is a JSON event on a data line with three fields you'll use in every workflow:
+An answer usually takes 20 to 60 seconds. GLKB searches its knowledge graph and PubMed, reads the papers it finds and writes an answer that cites them.
 
-| Field | Description |
-| --- | --- |
-| `item` | The gene (or whatever you passed in) |
-| `response` | The agent's cited answer |
-| `status` | `done` per result, `complete` when the whole batch finishes |
+## 3. Read the response
 
-You should see output like this appearing gene by gene:
-
-```text
-KRAS: KRAS is one of the most commonly mutated oncogenes in human cancer, driving proliferation through constitutive RAS-MAPK signaling [PMID 29695864]. Activating mutations at codon 12 are found in ~30% of all cancers [PMID 27258034].
-
-TP53: TP53 encodes a tumor suppressor that is mutated in over 50% of human cancers, where its loss abrogates cell cycle arrest and apoptosis in response to DNA damage [PMID 28802649].
-
-Done - 5/5 succeeded
+```json
+{
+  "answer": "TP53 promotes apoptosis by ... [12345678](https://pubmed.ncbi.nlm.nih.gov/12345678)[[c1]] ...\n\n## Citations\n[[c1]]: \"...\"",
+  "references": [
+    {
+      "pmid": "12345678",
+      "title": "...",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/12345678/",
+      "n_citation": 412,
+      "date": "2019",
+      "journal": "...",
+      "authors": ["..."],
+      "evidence": [{"quote": "...", "context_type": "abstract"}]
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 18450,
+    "completion_tokens": 1210,
+    "total_tokens": 19660,
+    "charged_usd": 0.048213,
+    "balance_usd": 24.951787,
+    "currency": "USD"
+  }
+}
 ```
+
+- **`answer`** is Markdown. Each claim cites the paper it rests on as a PubMed link, followed by a marker such as `[[c1]]`. The `## Citations` block at the end gives, for each marker, the sentence from the paper that supports the claim. To show only the answer, cut the text at `## Citations`.
+- **`references`** lists the cited papers in the order they first appear, at most `max_articles` of them.
+- **`usage`** says what this call cost (`charged_usd`) and what is left in your balance (`balance_usd`).
+
+## Next steps
+
+- [Choosing an endpoint](/api-docs/choosing-an-endpoint): stream the answer as it is written, or run a deep-research report.
+- [Running many questions](/api-docs/running-many-questions): ask about a list of genes or drugs.
+- [Errors](/api-docs/errors): what each status code means.

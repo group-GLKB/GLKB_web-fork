@@ -80,7 +80,7 @@ async function main() {
             write(path.join(output, filename), html);
             console.log(`Prerendered ${page.path}`);
         }
-        // With the API docs switched off (src/config/features.js SHOW_API_DOCS) none of their pages
+        // With the API docs off on glkb.org (src/config/features.js API_DOCS_ON_PRODUCTION) none of their pages
         // is rendered, and nothing may still point at them.
         const hasDocs = publicPages.some(page => page.path.startsWith('/api-docs'));
         write(path.join(output, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${indexablePages.map(page => `<url><loc>https://glkb.org${page.path}</loc></url>`).join('')}</urlset>\n`);

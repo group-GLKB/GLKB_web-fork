@@ -1,89 +1,93 @@
 # Drug Target Investigation
-### Rapid mechanistic dossiers for a list of candidate targets.
+### A short, cited dossier for each candidate target.
 
 ## When to use
 
-You have a list of drug targets, lead compounds, or approved drugs and need to rapidly assess their mechanistic evidence in a disease context — without reading hundreds of pharmacology papers.
+You have a list of candidate drug targets, lead compounds or approved drugs, and you want a first look at the evidence for each in a disease, before you read the pharmacology literature in depth.
 
-## Example: target dossier generation for 50 candidates
+## Example: dossiers for kinase targets in metabolic disease
 
-A drug discovery team has narrowed a kinome screen to 50 candidate targets in metabolic disease. For each target, they need: the mechanistic rationale in the disease, known small-molecule inhibitors, human genetic evidence, and any clinical data. Normally a week of manual curation per target — with the batch endpoint, it takes 20 minutes.
+A team has narrowed a kinase screen to a few dozen candidates for type 2 diabetes. For each one they want the mechanism, the human genetic evidence, known drugs that act on it, any clinical data, and possible safety problems.
 
-## Prompt template
+## The question
 
 ```python
-TARGET_PROMPT = """You are a drug discovery analyst. Evaluate {item} as a therapeutic target
-for Type 2 diabetes or obesity-related metabolic disease.
+TEMPLATE = """Evaluate {item} as a therapeutic target for type 2 diabetes or obesity-related
+metabolic disease.
 
-Search GLKB and PubMed for:
-1. Mechanistic evidence linking {item} to glucose homeostasis, insulin signaling,
-   or beta cell function
-2. Human genetic evidence: GWAS hits, rare variant associations, Mendelian syndromes
-3. Known small-molecule inhibitors or activators of {item} (any disease area)
-4. Any clinical trial data for {item}-targeting agents
-5. Potential liabilities: essential functions in other tissues, known toxicity signals
-
-### {item} - Target Assessment
-- **Disease mechanism:** [2 sentences]
-- **Human genetics:** [evidence or "not found"]
-- **Known modulators:** [drug names or "none known"]
-- **Clinical stage:** [Phase X or "preclinical/none"]
-- **Liabilities:** [1 sentence or "none identified"]
-- **PMIDs:** [up to 3]
-- **Verdict:** [Pursue / Deprioritize / Needs more data]"""
+Answer with exactly these lines:
+- **Disease mechanism:** how it is linked to glucose control, insulin signaling or beta-cell function, in 2 sentences
+- **Human genetics:** GWAS, rare-variant or Mendelian evidence, or "not found"
+- **Known modulators:** drugs or compounds that inhibit or activate it, in any disease, or "none known"
+- **Clinical stage:** the furthest trial phase of a drug acting on it, or "preclinical" or "none"
+- **Liabilities:** essential roles in other tissues or known safety signals, in 1 sentence, or "none found"
+- **Verdict:** pursue, deprioritize, or needs more data"""
 ```
 
 ## Code
 
 ```python
-import json, re, requests, csv, os
+import csv
+import os
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
-def extract_field(text, field):
-	"""Extract a named field from the structured response block."""
-	m = re.search(rf"\*\*{field}:\*\*\s*(.+?)(?=\n-|\Z)", text, re.S)
-	return m.group(1).strip() if m else ""
+import requests
 
-targets = ["DYRK1A", "MAP4K4", "CSNK1E", "GRK5", ...]  # 50 kinase targets
+BASE_URL = "{{API_BASE_URL}}"
+session = requests.Session()
+session.headers["Authorization"] = f"Bearer {os.environ['GLKB_API_KEY']}"
 
-with open("target_dossiers.csv", "w", newline="") as f:
-	writer = csv.writer(f)
-	writer.writerow(["target", "verdict", "mechanism", "genetics",
-					 "modulators", "clinical", "liabilities", "pmids"])
 
-	with requests.post(
-		"https://api.glkb.dev/apps/glkb/users/me/batch",  # <!-- DEV: confirm URL -->
-		headers={"Authorization": f"Bearer {os.environ['GLKB_API_KEY']}"},
-		json={"items": targets, "prompt_template": TARGET_PROMPT, "concurrency": 10},
-		stream=True,
-		timeout=3600,
-	) as r:
-		r.raise_for_status()
-		for line in r.iter_lines():
-			if line and line.startswith(b"data:"):
-				ev = json.loads(line[5:])
-				if ev.get("status") == "done":
-					resp = ev["response"]
-					writer.writerow([
-						ev["item"],
-						extract_field(resp, "Verdict"),
-						extract_field(resp, "Disease mechanism"),
-						extract_field(resp, "Human genetics"),
-						extract_field(resp, "Known modulators"),
-						extract_field(resp, "Clinical stage"),
-						extract_field(resp, "Liabilities"),
-						extract_field(resp, "PMIDs"),
-					])
+def ask(question, max_articles=8):
+    for attempt in range(4):
+        r = session.post(f"{BASE_URL}/api-key-agent/ask",
+                         json={"question": question, "max_articles": max_articles}, timeout=600)
+        if r.status_code == 429 or r.status_code >= 500:
+            time.sleep(5 * 2 ** attempt)
+            continue
+        r.raise_for_status()
+        return r.json()
+    r.raise_for_status()
+
+
+def field(answer, name):
+    m = re.search(rf"\*\*{name}:\*\*\s*(.+)", answer)
+    text = m.group(1).strip() if m else ""
+    text = re.sub(r"\[(\d+)\]\([^)]*\)", r"[\1]", text)
+    return re.sub(r"\[\[c\d+\]\]", "", text).strip()
+
+
+FIELDS = ["Disease mechanism", "Human genetics", "Known modulators",
+          "Clinical stage", "Liabilities", "Verdict"]
+
+
+def dossier(target):
+    result = ask(TEMPLATE.format(item=target))
+    answer = result["answer"].split("\n## Citations")[0]
+    row = {"target": target, **{name: field(answer, name) for name in FIELDS}}
+    row["pmids"] = ";".join(ref["pmid"] for ref in result["references"])
+    return row
+
+
+targets = ["DYRK1A", "MAP4K4", "GRK5"]   # your list
+
+with ThreadPoolExecutor(max_workers=5) as pool, open("target_dossiers.csv", "w", newline="") as out:
+    writer = csv.DictWriter(out, fieldnames=["target", *FIELDS, "pmids"])
+    writer.writeheader()
+    futures = {pool.submit(dossier, t): t for t in targets}
+    for future in as_completed(futures):
+        try:
+            writer.writerow(future.result())
+        except requests.HTTPError as error:
+            print(futures[future], "failed:", error)
 ```
 
-## Sample output
+## Going deeper on the best candidates
 
-```
-target,  verdict,        mechanism,                                  clinical
-DYRK1A,  Pursue,         Phosphorylates NFAT causing beta cell loss,  Phase 2 (leucettine)
-MAP4K4,  Pursue,         KO protects beta cells from TNFα apoptosis,  preclinical
-CSNK1E,  Deprioritize,   Ubiquitous cell-cycle kinase; no islet role, none
-```
+A one-paragraph dossier is a first pass. For the few targets that come out on top, run an [Investigate](/api-docs/investigate) report: "What is the evidence that inhibiting DYRK1A improves beta-cell mass in type 2 diabetes, and what are the safety concerns?" It reads far more of the literature and says where studies disagree.
 
 [[[glkb-info]]]Beyond kinases
-The same template works for GPCR targets, epigenetic enzymes, secreted factors, or any other target class. Replace the disease context and the target list — the infrastructure is identical.
+The same question works for receptors, epigenetic enzymes, secreted factors or any other kind of target. Change the disease context and the list.
 [[[/glkb-info]]]

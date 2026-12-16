@@ -13,7 +13,7 @@ import Privacy from '../src/components/PrivacyPolicy';
 import Terms from '../src/components/TermsOfService';
 import { posts } from '../src/components/Blog/posts';
 import { DOCS_CATEGORIES, flattenDocsPages } from '../src/components/ApiDocs/docsConfig';
-import { SHOW_API_DOCS } from '../src/config/features';
+import { API_DOCS_ON_PRODUCTION } from '../src/config/features';
 import { BLOG_SLUGS, DOC_SLUGS, canonicalUrlFor, isIndexablePath } from '../src/config/publicSeo';
 
 const docs = flattenDocsPages(DOCS_CATEGORIES);
@@ -22,7 +22,7 @@ export const publicPages = [
     { path: '/contact' },
     { path: '/cite' },
     ...posts.map(post => ({ path: `/blog/${post.slug}`, title: `${post.title} | GLKB`, description: post.lede, article: true })),
-    ...(SHOW_API_DOCS ? docs.map(page => ({ path: page.slug === 'overview' ? '/api-docs' : `/api-docs/${page.slug}`, title: `${page.title} | API Docs | GLKB`, description: page.description || `${page.title}: GLKB biomedical literature API documentation and examples.`, markdown: page.markdown || '' })) : []),
+    ...(API_DOCS_ON_PRODUCTION ? docs.map(page => ({ path: page.slug === 'overview' ? '/api-docs' : `/api-docs/${page.slug}`, title: `${page.title} | API Docs | GLKB`, description: page.description || `${page.title}: GLKB biomedical literature API documentation and examples.`, markdown: page.markdown || '' })) : []),
     { path: '/privacy', title: 'Privacy Policy | GLKB', description: 'GLKB privacy policy: information collection, use, and your choices.' },
     { path: '/terms', title: 'Terms of Service | GLKB', description: 'Terms and conditions for accessing GLKB.' },
 ];

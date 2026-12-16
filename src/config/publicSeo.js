@@ -1,8 +1,10 @@
 // Index only selected public content. API documentation remains accessible but is not indexed.
-export const DOC_SLUGS = ['overview', 'quickstart', 'how-glkb-works', 'the-batch-pattern',
-    'prompt-templates', 'gene-list-prioritization', 'annotating-experimental-results',
+export const DOC_SLUGS = ['overview', 'quickstart', 'authentication', 'billing-and-limits',
+    'how-glkb-works', 'choosing-an-endpoint', 'running-many-questions', 'prompt-templates',
+    'mcp-connector', 'gene-list-prioritization', 'annotating-experimental-results',
     'drug-target-investigation', 'variant-and-gwas-interpretation', 'use-case-gallery',
-    'batch-endpoint', 'health-check'];
+    'ask', 'stream', 'investigate', 'cite', 'side-chat', 'models', 'knowledge-graph-search',
+    'errors'];
 export const BLOG_SLUGS = ['glkb-cite', 'glkb-knowledge-graph', 'investigate-auditable-research', 'literature-review'];
 export const normalizeSeoPath = path => path.replace(/\/+$/, '') || '/';
 export const canonicalPathFor = path => {

@@ -15,20 +15,6 @@
  */
 
 /**
- * Whether the API documentation is reachable.
- *
- * Gates BOTH the entry points (the "API Docs" button on the API dashboard, the
- * footer link, the line on Contact) and the `/api-docs` routes themselves, which
- * are then neither routed nor prerendered. They have to move together: with the
- * routes redirected to `/` but a link showing, the link just bounces the user to
- * the home page.
- *
- * Off everywhere since 2026-11-04 (owner: take the API Docs button down for now).
- * Turning it back on restores all of it.
- */
-export const SHOW_API_DOCS = false;
-
-/**
  * Whether Investigate (deep research) is offered.
  *
  * When false the Investigate toggle is not rendered on the home search box, so
@@ -65,6 +51,30 @@ export const PRODUCTION_HOSTS = ['glkb.org', 'www.glkb.org'];
 export const isProductionSite = (hostname = (typeof window !== 'undefined' ? window.location.hostname : '')) => (
     PRODUCTION_HOSTS.includes(String(hostname || '').toLowerCase())
 );
+
+/**
+ * Whether the API documentation is reachable.
+ *
+ * Gates BOTH the entry points (the "API Docs" button on the API dashboard, the
+ * footer link, the line on Contact) and the `/api-docs` routes themselves. They have
+ * to move together: with the routes redirected to `/` but a link showing, the link
+ * just bounces the user to the home page.
+ *
+ *   false                 off everywhere (2026-11-04 to 12-16, owner: take the API
+ *                         Docs button down for now; the pages documented an API that
+ *                         did not exist)
+ *   SHOW_API_DOCS below   on dev.glkb.org, test.glkb.org and localhost, off on glkb.org
+ *                         (current since 2026-12-16: rewritten against the real
+ *                         /api-key-agent API, owner, for review before glkb.org)
+ *
+ * API_DOCS_ON_PRODUCTION puts them back on glkb.org. It also decides whether the build
+ * prerenders them (scripts/render-public.jsx), which runs in node with no hostname to
+ * ask, so the static pages exist only once glkb.org shows them; on dev and test the
+ * app renders them. Defined after isProductionSite, which it calls when the module loads.
+ */
+export const API_DOCS_ON_PRODUCTION = false;
+export const apiDocsShownOn = (hostname) => API_DOCS_ON_PRODUCTION || !isProductionSite(hostname);
+export const SHOW_API_DOCS = apiDocsShownOn();
 
 /**
  * Where a signed-in reader ADDS FUNDS: the U-M Innovation Partnerships store page for GLKB web
