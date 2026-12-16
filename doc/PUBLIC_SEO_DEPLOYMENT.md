@@ -31,13 +31,20 @@ the Amplify rules are required for proper HTTP redirects.
 Verify actual hosting, not only the browser UI:
 
 - `/` has product text, FAQs and article links without JS.
-- `/blog/glkb-knowledge-graph` and `/api-docs/quickstart` return distinct bodies and metadata.
+- `/blog/glkb-knowledge-graph` and `/api-docs/quickstart` return distinct bodies and metadata,
+  both `index, follow`.
 - `/about` returns HTTP 301 to `/`; `/blog` to `/#from-the-lab`.
 - `/chat/<id>` still boots the application, with no public conversation HTML or index permission.
 - `/sitemap.xml` contains canonical content URLs, not app dashboards or redirect aliases.
-- API Docs and its subpages remain accessible and prerendered, but carry `noindex, nofollow`
-  in both initial HTML and the client app, and are excluded from the sitemap. Keep their
-  hosting rewrites; do not block crawling in robots.txt, so crawlers can read the noindex.
+- API Docs (`/api-docs` and its 22 subpages) are public and indexed while
+  `src/config/features.js` `API_DOCS_ON_PRODUCTION` is `true` (since 2026-12-16): each is
+  prerendered with `index, follow`, a self canonical and TechArticle JSON-LD, and is in the
+  sitemap and `llms.txt`. `/api-docs/overview` is a `noindex` stub and a 301 to `/api-docs`.
+  Each docs page needs its two rules in Amplify (48 in all, in `build/amplify-redirects.json`);
+  without them `/api-docs/<page>` falls through to `/app.html`, which is `noindex`.
+- `/llms.txt` (llmstxt.org) lists the same pages as the sitemap, by section, for AI assistants
+  and their crawlers. The build writes it; it needs no Amplify rule, because the `/app.html`
+  fallback only matches paths without a dot.
 
 Canonical URLs deliberately remain `https://glkb.org`, including on dev. Do not submit the
 dev hostname to Search Console. Consider hosting-level noindex/access protection for the dev
@@ -50,12 +57,12 @@ by prerendering. Text claims and pricing policy were not changed in this technic
 2. URL Inspection → Test live URL for `/` and both blog URLs.
    Check fetched HTML, index permission, declared canonical and rendered content.
 3. Request indexing for those representative pages after the live checks pass.
-4. API Docs should be excluded by noindex; do not request indexing for those pages.
-   Verify `/api-docs` and a document report noindex after production deployment.
+4. Request indexing for `/api-docs` and `/api-docs/quickstart` after their live checks pass;
+   the other docs pages are found through the sitemap and their links.
 5. Review indexing/crawl reports later. Submission is not a guarantee of indexing/ranking.
 
-No new Search Console property, robots permission, GPTBot permission or special AI schema is
-required for this change. CDN crawler restrictions still need separate log/access checks.
+No new Search Console property, robots permission or GPTBot permission is required: robots.txt
+allows every crawler. CDN crawler restrictions still need separate log/access checks.
 
 ## IndexNow (Bing, Yandex, Naver, Seznam; not Google)
 

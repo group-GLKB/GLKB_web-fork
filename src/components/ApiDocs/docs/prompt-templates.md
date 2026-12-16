@@ -1,65 +1,56 @@
-# Prompt Templates
-### How to write prompts that get structured, citation-grounded outputs.
+# Prompt templates
+### Write questions that come back in a shape your code can parse.
 
-## The `{item}` placeholder
+## A template is just a question
 
-Every prompt template must include `{item}`. Before each query, the agent substitutes the current entity from your `items` list into that position.
-
-```
-# Template
-"What is the role of {item} in cancer? Give up to 2 PMIDs."
-
-# Becomes, for each item:
-"What is the role of TP53 in cancer? Give up to 2 PMIDs."
-"What is the role of KRAS in cancer? Give up to 2 PMIDs."
-```
-
-## Requesting structured output
-
-Ask for named fields directly in the prompt. The agent will populate each field from retrieved evidence and leave it empty if no support exists.
+The API takes a plain `question`. When you ask about many items, write the question once with a slot, and fill it in your own code before each call:
 
 ```python
-PROMPT = """For the gene {item}, return the following fields:
-- role: one sentence on its primary biological function
-- disease: the most strongly associated disease, or 'none found'
-- pmids: up to 3 supporting PubMed IDs, or [] if none
+TEMPLATE = "What is the role of {item} in cancer? Cite up to 2 papers."
 
-Return only these fields, one per line."""
+questions = [TEMPLATE.format(item=gene) for gene in ["TP53", "KRAS"]]
+# "What is the role of TP53 in cancer? Cite up to 2 papers."
+# "What is the role of KRAS in cancer? Cite up to 2 papers."
 ```
 
-The agent will not guess or infer beyond what the knowledge graph supports. Any field without evidence comes back empty — not fabricated.
+## Asking for structured output
 
-## Best practices
+Name the fields you want, say what to write when there is no evidence, and say how to lay the answer out:
 
-**Be explicit about format.** Specify the number of sentences, the field names, and what to return when evidence is absent (e.g. `"none found"`, `[]`). Ambiguous prompts produce inconsistent output.
+```python
+TEMPLATE = """For the gene {item}, answer with exactly these lines:
+role: one sentence on its main biological function
+disease: the disease most strongly associated with it, or "none found"
+evidence: strong, moderate or weak
+Cite the papers each line rests on."""
+```
 
-**Ask for PMIDs.** The agent is designed to cite — if you don't ask for PMIDs, the response may still be grounded but citations won't appear in the output.
+The answer still cites as it always does: each claim is followed by a PubMed link and a `[[cN]]` marker, and the `## Citations` block follows the answer. Cut the text at `## Citations` before you parse the lines. Take the PMIDs from `references`, which is already structured, rather than from the text.
 
-**Cap your answer length.** Shorter prompts with tight constraints (`"in 1 sentence"`, `"up to 3 PMIDs"`) produce cleaner, more parseable output than open-ended ones.
+Structured output works at Low, Medium and High. A report from Extra always has its own sections, so ask for a format only at the answer levels.
+
+## Good habits
+
+- **Be explicit about length and format.** "In 2 sentences", "a table with columns gene, finding, year", "one line per field".
+- **Say what to write when there is nothing.** "or `none found`" gives you a value you can filter on.
+- **Name the context.** "in pancreatic beta cells", "in human studies", "since 2020". The search follows the question.
+- **Keep one question per call.** "What does X do, and what drugs target it, and is it a biomarker?" gets a long answer that covers each part thinly.
+- **Match the level to the template.** A short, fixed-format answer rarely needs more than `low` or `medium`. Use `high` when each item needs a careful look. See [Effort levels](/api-docs/effort-levels).
+- **Use `max_articles`** to bound how many papers the answer draws on (1 to 30 at Low, Medium and High; default 30).
 
 ## Calibration anchors
 
-For scoring workflows, include known high- and low-confidence entities in your prompt as reference anchors. This keeps scores comparable across runs and across different gene lists.
+When you ask for a score, anchor the scale with examples the model can compare against:
 
 ```python
-PROMPT = """Score {item} for evidence of involvement in colorectal cancer.
-Return a score from 0-10.
-
-Reference anchors:
-- APC: 10 (causal, well established)
-- GAPDH: 0 (housekeeping gene, no cancer role)
-
-Return: score (integer), rationale (1 sentence), pmids (up to 2)."""
+TEMPLATE = """Score {item} from 1 to 10 for direct evidence that it drives
+pancreatic beta-cell identity.
+For calibration: PDX1 = 10, NKX6-1 = 9, a gene with no beta-cell literature = 1.
+Answer as "score: N", then one sentence of evidence."""
 ```
 
-## Mini-batching
+Without anchors, scores drift between runs and between items.
 
-To reduce API calls, pack multiple items into a single prompt. This trades per-item isolation for throughput efficiency.
+## Check before you scale
 
-```python
-PROMPT = """For each of the following genes: {item}
-Return one line per gene in this format:
-GENE | role (1 sentence) | top disease | top PMID"""
-```
-
-In this pattern, `{item}` receives a comma-separated string of gene names (e.g. `"TP53, KRAS, BRCA1"`). Parse the response by splitting on newlines.
+Run a new template on 5 to 10 items whose answer you already know. Read the answers and the cited papers. Adjust the wording, and only then run the whole list.

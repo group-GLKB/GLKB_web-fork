@@ -1,65 +1,94 @@
 # Annotating Experimental Results
-### Understand what your hits mean before deciding which ones to follow up.
+### Put a short literature note next to every gene in your results table.
 
 ## When to use
 
-You have a list of hits from an experiment — differentially expressed genes, proteomics hits, ATAC-seq peaks near genes, co-expression module members — and need to understand what each one means biologically before committing to follow-up.
+You have a list of hits from an experiment (differentially expressed genes, proteomics hits, genes near ATAC-seq peaks, members of a co-expression module) and you want to know what each one means biologically before you decide which to follow up.
 
-## Example: RNA-seq DEG annotation
+## Example: annotating differentially expressed genes
 
-An RNA-seq experiment comparing treated vs. untreated cells returns 800 differentially expressed genes. The batch endpoint annotates each gene in one request, returning its known function, disease associations, and whether any published perturbation study links it to the biological process under study.
+An RNA-seq experiment on human beta cells under metabolic stress (high glucose plus palmitate) gives a list of differentially expressed genes. For each gene we want its known role in beta cells, any link to diabetes, and whether its change fits a stress response.
 
-## Prompt template
+## The question
 
 ```python
-ANNOT_PROMPT = """A gene, {item}, is differentially expressed in human pancreatic beta cells
-treated with a glucolipotoxicity stress model (high glucose + high palmitate).
+TEMPLATE = """The gene {item} is differentially expressed in human pancreatic beta cells
+under glucolipotoxic stress (high glucose plus high palmitate).
 
-Search GLKB and PubMed and answer:
-1. What is this gene's known function in pancreatic beta cells or islets?
-2. Is it associated with Type 1 or Type 2 diabetes in human genetics studies?
-3. Is upregulation or downregulation of this gene consistent with beta cell
-   stress, dedifferentiation, or apoptosis?
-4. Has any study shown that perturbing this gene affects beta cell survival or function?
-
-### {item}
-- **Function:** [1 sentence]
-- **Diabetes association:** [Yes - evidence / No - not found]
-- **Stress direction:** [Consistent with stress / Inconsistent / Unknown]
-- **Perturbation evidence:** [1 sentence or "none found"]
-- **PMIDs:** [up to 2]"""
+Answer with exactly these lines:
+- **Function:** its known role in beta cells or islets, in 1 sentence
+- **Diabetes link:** yes or no, with the evidence in 1 sentence
+- **Stress direction:** consistent with stress, inconsistent, or unknown
+- **Perturbation evidence:** a study that changed this gene and saw an effect on beta cells, in 1 sentence, or 'none found'"""
 ```
 
 ## Code
 
+The `ask` and `field` helpers are the same as on [Gene List Prioritization](/api-docs/gene-list-prioritization#code), repeated here so the script runs on its own.
+
 ```python
-import json, requests, os
+import csv
+import os
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
-deg_genes = ["TXNIP", "DDIT3", "ATF3", "SLC2A2", ...]  # 800 DEGs
-results = {}
+import requests
 
-with requests.post(
-	"https://api.glkb.dev/apps/glkb/users/me/batch",  # <!-- DEV: confirm URL -->
-	headers={"Authorization": f"Bearer {os.environ['GLKB_API_KEY']}"},
-	json={"items": deg_genes, "prompt_template": ANNOT_PROMPT, "concurrency": 10},
-	stream=True,
-	timeout=7200,
-) as r:
-	r.raise_for_status()
-	for line in r.iter_lines():
-		if line and line.startswith(b"data:"):
-			ev = json.loads(line[5:])
-			if ev.get("status") == "done":
-				results[ev["item"]] = ev["response"]
+BASE_URL = "{{API_BASE_URL}}"
+session = requests.Session()
+session.headers["Authorization"] = f"Bearer {os.environ['GLKB_API_KEY']}"
 
-with open("deg_annotations.json", "w") as f:
-	json.dump(results, f, indent=2)
+
+def ask(question, max_articles=5):
+    for attempt in range(4):
+        r = session.post(f"{BASE_URL}/api-key-agent/ask",
+                         json={"question": question, "max_articles": max_articles}, timeout=600)
+        busy = r.status_code == 429 or r.status_code >= 500 or (
+            r.status_code == 402 and r.json()["detail"].get("reserved_by_running_calls"))
+        if busy:                                  # wait for running calls, then try again
+            time.sleep(5 * 2 ** attempt)
+            continue
+        r.raise_for_status()
+        return r.json()
+    r.raise_for_status()
+
+
+def field(answer, name):
+    m = re.search(rf"\*\*{name}:\*\*\s*(.+)", answer)
+    text = m.group(1).strip() if m else ""
+    text = re.sub(r"\[(\d+)\]\([^)]*\)", r"[\1]", text)
+    return re.sub(r"\[\[c\d+\]\]", "", text).strip()
+
+
+FIELDS = ["Function", "Diabetes link", "Stress direction", "Perturbation evidence"]
+
+
+def annotate(gene):
+    result = ask(TEMPLATE.format(item=gene))
+    answer = result["answer"].split("\n## Citations")[0]
+    row = {"gene": gene, **{name: field(answer, name) for name in FIELDS}}
+    row["pmids"] = ";".join(ref["pmid"] for ref in result["references"])
+    return row
+
+
+degs = ["TXNIP", "DDIT3", "ATF3", "SLC2A2"]   # your list
+
+with ThreadPoolExecutor(max_workers=5) as pool, open("deg_annotations.csv", "w", newline="") as out:
+    writer = csv.DictWriter(out, fieldnames=["gene", *FIELDS, "pmids"])
+    writer.writeheader()
+    futures = {pool.submit(annotate, g): g for g in degs}
+    for future in as_completed(futures):
+        try:
+            writer.writerow(future.result())
+        except requests.HTTPError as error:
+            print(futures[future], "failed:", error)
 ```
 
-## What you get
+## What to expect
 
-800 genes annotated in ~15 minutes. Known stress-response genes (TXNIP, DDIT3) score correctly; unannotated genes are explicitly marked "none found" rather than confabulated. The resulting file replaces an afternoon of manual database lookup and lets you immediately filter to the highest-priority follow-up candidates.
+A table with one row per gene, its four notes and the PMIDs behind them. Well-studied stress genes such as TXNIP and DDIT3 get detailed notes; a gene with little literature gets "none found", which is useful in itself: it tells you where the open questions are.
 
-[[[glkb-info]]]Filter before annotating
-For large DEG lists, run a lightweight triage pass first to separate genes with any diabetes/islet literature from those with none. Annotate only the former in depth — this cuts runtime by 40–60% on typical lists where half the candidates have no relevant literature.
+[[[glkb-info]]]Sort first, then go deep
+For a long list, run a short first question on every gene ("Is {item} known to have any role in pancreatic islets? Answer yes or no, with one sentence.") at `"effort": "low"`, and if you like with the cheaper `gpt-6-luna` model. Then run the full annotation only on the genes with a "yes".
 [[[/glkb-info]]]

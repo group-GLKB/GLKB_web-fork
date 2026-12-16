@@ -169,7 +169,7 @@ export const replayTrace = (rawTrace) => {
     };
 
     trace.frames.forEach((frame) => {
-        const update = frameToUpdate(frame);
+        const update = frameToUpdate(frame, { investigate });
         if (!update) return;
         switch (update.type) {
             case 'started':
