@@ -14,6 +14,12 @@
  * Mapped through step.json, the same table the thinking list uses, so one tool has one name
  * everywhere. A trace whose tool is not in the table resolves to '' rather than to itself: an
  * empty detail line is better than leaking an argument blob.
+ *
+ * The agent has one name, GLKBAgent, at every effort level (2026-12-16; deep research used to
+ * announce itself as "GLKBHarness"). So the name no longer says which kind of run this is: a
+ * caller that knows (the Investigate stream) passes `agentLabel`, and an agent marker
+ * ([AGENT START] / [AGENT INPUT] / [AGENT OUTPUT]) reads as that. Old saved traces still say
+ * GLKBHarness, which step.json keeps for them.
  */
 import stepLabels from '../components/LLMAgent/step.json';
 
@@ -31,10 +37,13 @@ export const isInternalTrace = (text) => TRACE.test(String(text || ''));
  *   a known tool -> its step.json wording
  *   anything else-> '' (never the raw payload)
  */
-export const humanizeTrace = (text) => {
+const AGENT_MARKERS = new Set(['AGENT START', 'AGENT INPUT', 'AGENT OUTPUT']);
+
+export const humanizeTrace = (text, { agentLabel } = {}) => {
     const raw = String(text || '');
     const m = raw.match(TRACE);
     if (!m) return raw;
+    if (agentLabel && AGENT_MARKERS.has(m[1].trim())) return agentLabel;
 
     // "article_search | Input: {…}" -> "article_search"; "GLKBHarness" -> "GLKBHarness"
     const name = m[2].split('|')[0].trim();

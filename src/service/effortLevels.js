@@ -5,10 +5,10 @@
  * between AI Chat and Investigate. Five levels, each on one of the two pipelines (the three-repo
  * effort contract, 2026-11-05):
  *
- *   low    -> the chat agent (GLKBAgent)            pipeline 'chat'
- *   medium -> the chat agent, as it always ran      pipeline 'chat'           (chat's default)
- *   high   -> the chat agent, working longer        pipeline 'chat'           (signed-in only)
- *   extra  -> deep research (GLKBHarness)           pipeline 'deep_research'  (was "Investigate")
+ *   low    -> GLKBAgent, chat                       pipeline 'chat'
+ *   medium -> GLKBAgent, chat as it always ran      pipeline 'chat'           (chat's default)
+ *   high   -> GLKBAgent, chat working longer        pipeline 'chat'           (signed-in only)
+ *   extra  -> GLKBAgent, deep research              pipeline 'deep_research'  (was "Investigate")
  *   max    -> deep research, the whole pass         pipeline 'deep_research'
  *
  * WHICH levels a question can be sent at is the backend's to say: `GET /credits/pricing` lists

@@ -18,8 +18,26 @@ describe('humanizeTrace', () => {
             .toBe('Exploring the knowledge graph');
     });
 
-    it('maps an agent marker', () => {
+    it('maps an agent marker of an old saved trace by its name', () => {
         expect(humanizeTrace('[AGENT START] GLKBHarness')).toBe('Running deep investigation');
+    });
+
+    it('names an agent marker by the run, not by the agent name, when told which run it is', () => {
+        // One agent name for every level since 2026-12-16: deep research says GLKBAgent too.
+        const label = 'Running deep investigation';
+        expect(humanizeTrace('[AGENT START] GLKBAgent', { agentLabel: label })).toBe(label);
+        expect(humanizeTrace('[AGENT INPUT] GLKBAgent | User: parts=[…]', { agentLabel: label })).toBe(label);
+        expect(humanizeTrace('[AGENT OUTPUT] GLKBAgent | Output: {…}', { agentLabel: label })).toBe(label);
+        // Without the hint it is the chat wording, as before.
+        expect(humanizeTrace('[AGENT START] GLKBAgent')).toBe('Agent is thinking');
+    });
+
+    it('applies the run label to agent markers only, never to tool traces or real labels', () => {
+        const opts = { agentLabel: 'Running deep investigation' };
+        expect(humanizeTrace('[TOOL CALL] article_search | Input: {"q": 1}', opts))
+            .toBe('Searching for relevant articles');
+        expect(humanizeTrace('[TOOL CALL] some_new_tool | Input: {"secret": 1}', opts)).toBe('');
+        expect(humanizeTrace('Planning the investigation', opts)).toBe('Planning the investigation');
     });
 
     it('returns nothing for a trace it cannot name, never the raw payload', () => {
