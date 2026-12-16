@@ -264,6 +264,45 @@
 .ag-detail-list { margin: 4px 0 0; padding-left: 16px; }
 .ag-detail-source { color: var(--color-text-tertiary, #5E6E87); }
 
+/* In a chat answer the graph sits inside .markdown-body (LLMAgent/index.jsx), and that sheet's
+   rules reach into this card. The worst was the inline citation, `.markdown-body
+   a[href*="pubmed.ncbi.nlm.nih.gov"]`: a 16px-high inline-flex chip on a tinted ground. Every
+   cited paper here links to PubMed, so each title was squeezed into a 16px box and its lines
+   spilled over the next title and the "Cited papers" heading (glkb.org, 2026-12-16). Its
+   list, li and blockquote rules also set their own sizes, margins and border (16/26 on
+   phones). The selectors below add .ag-detail to out-rank them: (0,2,2) and (0,3,2) beat the
+   citation's (0,2,1) and its :hover (0,3,1), whichever sheet loads last. */
+.ag-detail .ag-detail-list {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  list-style: disc;
+}
+.ag-detail .ag-detail-list li {
+  margin: 0 0 4px;
+  padding-left: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: inherit;
+  color: inherit;
+}
+.ag-detail .ag-detail-list li::before { content: none; }
+.ag-detail .ag-detail-list li a,
+.ag-detail .ag-detail-list li a:hover {
+  display: inline;
+  position: static;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  color: var(--color-brand-default, #2F5FD0);
+  vertical-align: baseline;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.ag-detail .ag-detail-list li a:hover { text-decoration: underline; }
+
 .ag-caption {
   padding: 8px 16px 12px;
   font-size: 13px;
@@ -303,7 +342,8 @@
 .ag-legend-below .ag-v2-key { width: auto; }
 
 .ag-v2-detail { width: min(320px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; }
-.ag-v2-sentence {
+/* .ag-detail: out-ranks .markdown-body blockquote (margin 0 0 16px, a brand-coloured rule). */
+.ag-detail .ag-v2-sentence {
   margin: 8px 0 0;
   padding: 4px 0 4px 8px;
   border-left: 2px solid var(--color-border-strong, #CBD2E0);
@@ -312,8 +352,6 @@
   line-height: 20px;
 }
 .ag-v2-section { margin-top: 8px; }
-.ag-v2-papers a { color: var(--color-brand-default, #2F5FD0); text-decoration: none; }
-.ag-v2-papers a:hover { text-decoration: underline; }
 .ag-v2-show {
   margin-top: 10px;
   padding: 2px 10px;
