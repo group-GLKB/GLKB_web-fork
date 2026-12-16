@@ -2,7 +2,7 @@
  * `production` has no line for the Literature Review flag, so a master -> production merge brings
  * master's line in without a conflict: what master says is what glkb.org gets.
  */
-import { apiDocsShownOn, isProductionSite, LITERATURE_REVIEW_ENABLED, PRODUCTION_HOSTS, SHOW_API_DOCS } from './features';
+import { API_DOCS_ON_PRODUCTION, apiDocsShownOn, isProductionSite, LITERATURE_REVIEW_ENABLED, PRODUCTION_HOSTS, SHOW_API_DOCS } from './features';
 
 describe('isProductionSite', () => {
     it('is the public site, however it is spelt', () => {
@@ -24,9 +24,9 @@ it('Literature Review is on everywhere, the public site included', () => {
 });
 
 describe('API docs (rewritten against the real API, 2026-12-16)', () => {
-    it('are shown on dev, test and localhost, and stay off glkb.org until it is switched on', () => {
-        ['dev.glkb.org', 'test.glkb.org', 'localhost'].forEach((h) => expect(apiDocsShownOn(h)).toBe(true));
-        ['glkb.org', 'www.glkb.org'].forEach((h) => expect(apiDocsShownOn(h)).toBe(false));
+    it('are shown everywhere, glkb.org included, since the afternoon of 2026-12-16', () => {
+        ['dev.glkb.org', 'test.glkb.org', 'localhost', 'glkb.org', 'www.glkb.org'].forEach((h) => expect(apiDocsShownOn(h)).toBe(true));
+        expect(API_DOCS_ON_PRODUCTION).toBe(true);
     });
     it('are shown in the test environment, which runs on localhost', () => {
         expect(SHOW_API_DOCS).toBe(true);

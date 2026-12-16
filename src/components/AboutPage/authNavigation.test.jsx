@@ -111,7 +111,7 @@ it('takes a guest who signs in to start a review on to the review page, not the 
 });
 
 // The footer links to the API docs wherever they are shown (config/features.js SHOW_API_DOCS):
-// on dev, test and localhost since 2026-12-16, not yet on glkb.org. Tests run on localhost.
+// everywhere, glkb.org included, since 2026-12-16. Tests run on localhost.
 it('links to the API docs from the footer where the docs are shown', () => {
     render(<App />);
     expect(screen.getByRole('link', { name: 'API Docs' }).getAttribute('href')).toBe('/api-docs');

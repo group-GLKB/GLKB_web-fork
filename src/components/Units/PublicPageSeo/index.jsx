@@ -10,7 +10,9 @@ const GLKB_ORG = {
     logo: { '@type': 'ImageObject', url: 'https://glkb.org/GLKB_logo_icon.png' },
 };
 
-export default function PublicPageSeo({ title, description, article = false, image = '/GLKB_logo_icon.png', faqs, datePublished }) {
+// `techArticle` marks an API docs page (TechArticle), so search engines and AI assistants can tell
+// documentation from marketing pages.
+export default function PublicPageSeo({ title, description, article = false, techArticle = false, image = '/GLKB_logo_icon.png', faqs, datePublished }) {
     const { pathname } = useLocation();
     const url = canonicalUrlFor(pathname);
     const imageUrl = image.startsWith('/') ? `https://glkb.org${image}` : image;
@@ -19,7 +21,7 @@ export default function PublicPageSeo({ title, description, article = false, ima
     // still hold for every public page, FAQ or not.
     const schema = {
         '@context': 'https://schema.org',
-        '@type': faqs?.length ? ['WebPage', 'FAQPage'] : (article ? 'BlogPosting' : 'WebPage'),
+        '@type': faqs?.length ? ['WebPage', 'FAQPage'] : (article ? 'BlogPosting' : (techArticle ? 'TechArticle' : 'WebPage')),
         '@id': url, url, name: title, description,
         ...(article ? {
             headline: title.replace(/ \| GLKB$/, ''),
@@ -29,6 +31,13 @@ export default function PublicPageSeo({ title, description, article = false, ima
             // No separate last-edited tracking yet, so dateModified just repeats datePublished
             // rather than implying an edit history that isn't recorded anywhere.
             ...(datePublished ? { datePublished, dateModified: datePublished } : {}),
+        } : {}),
+        ...(techArticle && !article ? {
+            headline: title.replace(/ \| API Docs \| GLKB$/, ''),
+            image: imageUrl,
+            author: GLKB_ORG,
+            publisher: GLKB_ORG,
+            inLanguage: 'en',
         } : {}),
         ...(faqs?.length ? {
             mainEntity: faqs.map(({ question, answer }) => ({

@@ -485,7 +485,7 @@ const ApiPage = () => {
                             {SHOW_API_DOCS && (
                                 <Button
                                     className="api-docs-button"
-                                    onClick={() => navigate('/api-docs/overview')}
+                                    onClick={() => navigate('/api-docs')}
                                     startIcon={<NorthEastIcon sx={{ fontSize: 16 }} />}
                                 >
                                     API Docs

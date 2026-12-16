@@ -63,16 +63,22 @@ export const isProductionSite = (hostname = (typeof window !== 'undefined' ? win
  *   false                 off everywhere (2026-11-04 to 12-16, owner: take the API
  *                         Docs button down for now; the pages documented an API that
  *                         did not exist)
- *   SHOW_API_DOCS below   on dev.glkb.org, test.glkb.org and localhost, off on glkb.org
- *                         (current since 2026-12-16: rewritten against the real
- *                         /api-key-agent API, owner, for review before glkb.org)
+ *   on dev, test only     dev.glkb.org, test.glkb.org and localhost, off on glkb.org
+ *                         (2026-12-16 morning: rewritten against the real
+ *                         /api-key-agent API, for review before glkb.org)
+ *   true                  on everywhere, glkb.org included, and indexed: prerendered, in
+ *                         the sitemap and llms.txt, "index, follow" (current since
+ *                         2026-12-16 afternoon, owner: so search engines and AI assistants
+ *                         can find how to use the GLKB API)
  *
- * API_DOCS_ON_PRODUCTION puts them back on glkb.org. It also decides whether the build
+ * API_DOCS_ON_PRODUCTION puts them on glkb.org. It also decides whether the build
  * prerenders them (scripts/render-public.jsx), which runs in node with no hostname to
- * ask, so the static pages exist only once glkb.org shows them; on dev and test the
- * app renders them. Defined after isProductionSite, which it calls when the module loads.
+ * ask, so the static pages exist only once glkb.org shows them; with it off, dev and test
+ * have the app render them. Whether they are indexed is config/publicSeo.js
+ * isIndexablePath, which follows this flag. Defined after isProductionSite, which it calls
+ * when the module loads.
  */
-export const API_DOCS_ON_PRODUCTION = false;
+export const API_DOCS_ON_PRODUCTION = true;
 export const apiDocsShownOn = (hostname) => API_DOCS_ON_PRODUCTION || !isProductionSite(hostname);
 export const SHOW_API_DOCS = apiDocsShownOn();
 
