@@ -51,6 +51,7 @@ import {
   deleteApiKey,
   getApiKeyUsage,
   listApiKeys,
+  setApiKeyLimit,
   updateApiKeyName,
   updateApiKeyStatus,
 } from '../../service/ApiKeys';
@@ -116,6 +117,11 @@ const formatOptionalUsageCost = (value) => (
 
 const centsToDollars = (value) => Number(value || 0) / 100;
 
+// key id -> monthly cap in dollars, for the keys that have one.
+const limitsOf = (keys) => Object.fromEntries(
+    keys.filter((entry) => entry.limit_usd != null).map((entry) => [entry.id, entry.limit_usd])
+);
+
 const normalizeKey = (entry) => ({
     ...entry,
     value: maskKeyValue(entry.value),
@@ -157,7 +163,12 @@ const ApiPage = () => {
     const [limitOpen, setLimitOpen] = useState(false);
     const [limitTarget, setLimitTarget] = useState(null);
     const [limitValue, setLimitValue] = useState('');
+    // Each key's monthly spend cap in dollars, by key id, as the backend holds it (`limit_usd`).
+    // Until 2026-12-16 "Set limit" kept the figure here only and never sent it, so no cap was
+    // ever saved or enforced.
     const [keyLimits, setKeyLimits] = useState({});
+    const [limitSaving, setLimitSaving] = useState(false);
+    const [limitError, setLimitError] = useState('');
     // "Leaving GLKB" before the store (the Account page's LeavingDialog, in this page's dialog style).
     const [leavingOpen, setLeavingOpen] = useState(false);
     const copySuccessTimerRef = useRef(null);
@@ -212,6 +223,7 @@ const ApiPage = () => {
             const data = await listApiKeys();
             const normalized = Array.isArray(data) ? data.map(normalizeKey) : [];
             setKeys(normalized);
+            setKeyLimits(limitsOf(normalized));
         } catch (error) {
             setKeysError(error.response?.data?.detail || 'Unable to load API keys.');
         } finally {
@@ -378,27 +390,47 @@ const ApiPage = () => {
     };
 
     const handleLimitClose = () => {
+        if (limitSaving) return;
         setLimitOpen(false);
         setLimitTarget(null);
         setLimitValue('');
+        setLimitError('');
+    };
+
+    // Saves (a number) or removes (null) the cap on the backend, and only then shows it.
+    const saveLimit = async (limitUsd) => {
+        if (!limitTarget || limitSaving) return;
+        setLimitSaving(true);
+        setLimitError('');
+        try {
+            const row = await setApiKeyLimit(limitTarget.id, limitUsd);
+            setKeys((current) => current.map((entry) => (
+                entry.id === limitTarget.id ? normalizeKey({ ...entry, ...row, value: entry.value }) : entry
+            )));
+            setKeyLimits((current) => {
+                const next = { ...current };
+                if (row?.limit_usd == null) delete next[limitTarget.id];
+                else next[limitTarget.id] = row.limit_usd;
+                return next;
+            });
+            setLimitOpen(false);
+            setLimitTarget(null);
+            setLimitValue('');
+        } catch (error) {
+            const detail = error.response?.data?.detail;
+            setLimitError(typeof detail === 'string' ? detail : 'Could not save the limit. Please try again.');
+        } finally {
+            setLimitSaving(false);
+        }
     };
 
     const handleLimitSave = () => {
         const parsed = Number(limitValue);
-        if (!limitTarget || !Number.isFinite(parsed) || parsed <= 0) return;
-        setKeyLimits((current) => ({ ...current, [limitTarget.id]: parsed }));
-        handleLimitClose();
+        if (!Number.isFinite(parsed) || parsed <= 0) return;
+        saveLimit(parsed);
     };
 
-    const handleLimitRemove = () => {
-        if (!limitTarget) return;
-        setKeyLimits((current) => {
-            const next = { ...current };
-            delete next[limitTarget.id];
-            return next;
-        });
-        handleLimitClose();
-    };
+    const handleLimitRemove = () => saveLimit(null);
 
     const handleCopy = async (value) => {
         try {
@@ -1007,22 +1039,25 @@ const ApiPage = () => {
                             </div>
                             <div className="api-limit-hint">
                                 {keyLimits[limitTarget?.id] == null
-                                    ? 'The key pauses once usage reaches this amount.'
-                                    : `Current usage: $${formatUsageCost(limitTarget?.usage?.apiCost)} of $${formatCompactUsageValue(keyLimits[limitTarget?.id])}`}
+                                    ? 'The key pauses once its spending this month (UTC) reaches this amount.'
+                                    : `Spent this month: $${formatUsageCost(limitTarget?.month_cost_usd)} of $${formatCompactUsageValue(keyLimits[limitTarget?.id])}`}
                             </div>
+                            {limitError && (
+                                <div className="api-limit-error" role="alert">{limitError}</div>
+                            )}
                         </DialogContent>
                         <DialogActions className="api-keys-dialog-actions">
                             <Button onClick={handleLimitClose} className="api-keys-dialog-button is-secondary">
                                 Cancel
                             </Button>
                             {keyLimits[limitTarget?.id] != null && (
-                                <Button onClick={handleLimitRemove} className="api-keys-dialog-button is-secondary">
+                                <Button onClick={handleLimitRemove} disabled={limitSaving} className="api-keys-dialog-button is-secondary">
                                     Remove Limit
                                 </Button>
                             )}
                             <Button
                                 onClick={handleLimitSave}
-                                disabled={!Number.isFinite(Number(limitValue)) || Number(limitValue) <= 0}
+                                disabled={limitSaving || !Number.isFinite(Number(limitValue)) || Number(limitValue) <= 0}
                                 className="api-keys-dialog-button is-primary"
                             >
                                 Save

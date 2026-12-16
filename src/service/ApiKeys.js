@@ -33,6 +33,18 @@ export const deleteApiKey = async (apiId) => {
     return response.data;
 };
 
+/**
+ * A key's monthly spend cap, in US dollars (`POST /api/v1/api-keys/limit`). `null` removes it.
+ * Returns the key's refreshed row, with `limit_usd`, `limit_reached` and `month_cost_usd`.
+ */
+export const setApiKeyLimit = async (apiId, limitUsd) => {
+    const response = await axios.post(`${API_BASE}/limit`, {
+        api_id: apiId,
+        limit_usd: limitUsd,
+    });
+    return response.data;
+};
+
 export const getApiKeyUsage = async () => {
     const response = await axios.post(`${API_BASE}/usage`);
     return response.data;
