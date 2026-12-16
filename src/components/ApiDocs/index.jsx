@@ -36,9 +36,15 @@ import OverviewLanding, {
   OVERVIEW_SEARCH_SECTIONS,
 } from './pages/OverviewLanding';
 import UseCaseGallery, { USE_CASE_SECTIONS } from './pages/UseCaseGallery';
+import { fillDocsPlaceholders } from './docsPlaceholders';
 
 const docsPages = flattenDocsPages(DOCS_CATEGORIES);
 const firstPageSlug = docsPages[0]?.slug || 'overview';
+// The overview's address is /api-docs; /api-docs/overview is only an alias of it, which is never
+// indexed (config/publicSeo.js) and which Amplify answers with a 301. So every in-app link to the
+// overview goes to /api-docs, and the app never moves a reader from /api-docs to the alias: a
+// search engine that runs the page would otherwise find "noindex" on the docs' front page.
+export const docPathFor = (pageSlug) => (pageSlug === 'overview' ? '/api-docs' : `/api-docs/${pageSlug}`);
 const INFO_BOX_OPEN = '[[[glkb-info]]]';
 const INFO_BOX_CLOSE = '[[[/glkb-info]]]';
 const API_DOCS_RECENT_SEARCHES_KEY = 'glkb_api_docs_recent_searches';
@@ -299,7 +305,7 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
     const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
     const [searchOverlayOpen, setSearchOverlayOpen] = useState(false);
     const [pendingSearchJump, setPendingSearchJump] = useState(null);
-    const [markdownContent, setMarkdownContent] = useState(initialMarkdown);
+    const [markdownContent, setMarkdownContent] = useState(() => fillDocsPlaceholders(initialMarkdown));
     const [activeHeadingId, setActiveHeadingId] = useState('');
     const [indexMenuOpen, setIndexMenuOpen] = useState(false);
     const indexMenuTimersRef = useRef({ open: null, close: null });
@@ -467,11 +473,11 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
 
                 let source = '';
                 if (page.markdownInline) {
-                    source = page.markdownInline;
+                    source = fillDocsPlaceholders(page.markdownInline);
                 } else if (page.markdown) {
                     try {
                         const response = await fetch(resolveMarkdownAssetUrl(page.markdown));
-                        source = await response.text();
+                        source = fillDocsPlaceholders(await response.text());
                     } catch {
                         source = '';
                     }
@@ -664,7 +670,7 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
         });
 
         if (result.slug !== activeSlug) {
-            navigate(`/api-docs/${result.slug}`);
+            navigate(docPathFor(result.slug));
         } else {
             scrollToAnchor(result.anchorId);
             highlightKeywordInContent(keyword);
@@ -710,7 +716,7 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
         }
 
         if (activePage.markdownInline) {
-            setMarkdownContent(activePage.markdownInline);
+            setMarkdownContent(fillDocsPlaceholders(activePage.markdownInline));
             return;
         }
 
@@ -723,7 +729,7 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
         fetch(resolveMarkdownAssetUrl(activePage.markdown))
             .then((response) => response.text())
             .then((text) => {
-                if (isAlive) setMarkdownContent(text);
+                if (isAlive) setMarkdownContent(fillDocsPlaceholders(text));
             })
             .catch(() => {
                 if (isAlive) {
@@ -737,8 +743,8 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
     }, [activePage]);
 
     useEffect(() => {
-        if (!slug) {
-            navigate(`/api-docs/${firstPageSlug}`, { replace: true });
+        if (slug === 'overview') {
+            navigate('/api-docs', { replace: true });
         }
     }, [navigate, slug]);
 
@@ -790,7 +796,7 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
 
     return (
         <div className="api-docs-page-root">
-            <PublicPageSeo title={`${activePage.title} | API Docs | GLKB`} description={activePage.description || `${activePage.title}: GLKB biomedical literature API documentation and examples.`} />
+            <PublicPageSeo techArticle title={`${activePage.title} | API Docs | GLKB`} description={activePage.description || `${activePage.title}: GLKB biomedical literature API documentation and examples.`} />
             <header className="api-docs-header">
                 <div className="api-docs-header-brand">
                     <Link to="/" className="api-docs-logo-link" aria-label="GLKB Home">
@@ -838,7 +844,7 @@ const ApiDocsPage = ({ initialMarkdown = '' }) => {
                                                     key={page.slug}
                                                     type="button"
                                                     className={`api-docs-nav-item${isActive ? ' active' : ''}`}
-                                                    onClick={() => navigate(`/api-docs/${page.slug}`)}
+                                                    onClick={() => navigate(docPathFor(page.slug))}
                                                 >
                                                     {page.title}
                                                 </button>

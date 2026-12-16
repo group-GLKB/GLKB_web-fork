@@ -5,7 +5,7 @@ import React, {
 } from 'react';
 
 import {
-  ContentCopyRounded as ContentCopyRoundedIcon,
+  PaidOutlined as PaidOutlinedIcon,
   VerifiedUserOutlined as VerifiedUserOutlinedIcon,
   ZoomOutMap as ZoomOutMapIcon,
 } from '@mui/icons-material';
@@ -30,48 +30,53 @@ const FormatImageBreakLeftSymbolIcon = ({ className, sx }) => (
     </span>
 );
 
+// What the API is for, in the reader's terms. Rewritten 2026-12-16 against the real API: the
+// claims before ("1,500 genes in ~30 minutes", "consistent output every time", "never
+// fabricated") described a batch endpoint that did not exist and promised what a language
+// model cannot. Updated the same day for the rebuilt API: one agent, with an effort level per
+// question, from a quick answer to a research report.
 const WHY_GLKB_ITEMS = [
     {
-        title: 'Scale',
-        body: 'Process hundreds of genes, variants, or drug targets in parallel. 1,500 genes in ~30 minutes.',
-        icon: ZoomOutMapIcon,
-    },
-    {
-        title: 'Reliability',
-        body: 'Every claim linked to a PubMed ID. Gaps labeled "none found," never fabricated.',
+        title: 'Cited answers',
+        body: 'Each claim in an answer cites the PubMed paper it rests on, with the sentence from that paper that supports it.',
         icon: VerifiedUserOutlinedIcon,
     },
     {
-        title: 'Structured Output',
-        body: 'Define a schema in your prompt. Unsupported fields are left empty, not guessed.',
+        title: 'Built for lists',
+        body: 'Ask about hundreds of genes, variants or drugs from your own code, up to 10 questions at a time per key.',
+        icon: ZoomOutMapIcon,
+    },
+    {
+        title: 'Your format',
+        body: 'Ask for named fields, a table or a score in your question, and the answer comes back in that shape.',
         icon: FormatImageBreakLeftSymbolIcon,
     },
     {
-        title: 'Reproducibility',
-        body: 'Same Prompt + Same List -> Consistent, parseable output every time.',
-        icon: ContentCopyRoundedIcon,
+        title: 'Pay per call',
+        body: 'Each call costs what it took to run: a few cents for an answer, about $0.10 to $0.30 for a research report. A call that fails costs nothing.',
+        icon: PaidOutlinedIcon,
     },
 ];
 
 const WORKFLOW_ROWS = [
     {
         workflow: 'Gene Prioritization',
-        input: '1,500 candidate genes from a screen or GWAS',
+        input: 'Candidate genes from a screen or a GWAS',
         output: 'Literature score + evidence + PMIDs per gene',
     },
     {
         workflow: 'DEG Annotation',
-        input: '800 differentially expressed genes from RNA-seq',
+        input: 'Differentially expressed genes from RNA-seq',
         output: 'Function, disease association, stress direction per gene',
     },
     {
         workflow: 'Drug Target Dossiers',
-        input: '50 candidate kinase targets',
+        input: 'Candidate drug targets',
         output: 'Mechanism, human genetics, known modulators, clinical stage',
     },
     {
         workflow: 'GWAS Locus Interpretation',
-        input: '200 fine-mapped locus genes',
+        input: 'Genes at fine-mapped GWAS loci',
         output: 'Functional evidence, model organism phenotype, priority tier',
     },
     {
@@ -81,7 +86,7 @@ const WORKFLOW_ROWS = [
     },
     {
         workflow: 'Proteomics Annotation',
-        input: '400 proteins from a mass-spec experiment',
+        input: 'Proteins from a mass-spec experiment',
         output: 'Known function, interaction partners, perturbation evidence',
     },
 ];
@@ -91,13 +96,13 @@ export const OVERVIEW_SEARCH_SECTIONS = [
         anchorId: 'glkb-api',
         heading: 'GLKB API',
         text:
-            'A researcher investigating 1,500 candidate genes cannot read 15,000 abstracts, but automating with a general LLM trades reliability for speed. GLKB addresses both: send a list of genes, variants, or drug targets and get back cited answers, grounded in 263M+ biomedical terms and live PubMed.',
+            'Ask GLKB a biomedical question from your own code and get back an answer that cites the PubMed papers it rests on. Choose how deep it goes: a cited answer in seconds, or a research report in minutes. Send one question, or one per gene, variant or drug in a list. GLKB draws on 41.2M+ papers and a knowledge graph of 3.71M+ biomedical terms.',
     },
     {
         anchorId: 'beyond-manual-review',
         heading: 'Beyond Manual Review',
         text:
-            'Manual review does not scale for high-throughput gene lists. GLKB combines speed and reliability with citations and deterministic outputs.',
+            'Reading the literature on every gene in a long list by hand takes weeks. GLKB reads it for you and shows where each answer comes from, so you can check what matters.',
     },
     {
         anchorId: 'why-glkb',
@@ -115,7 +120,7 @@ export const OVERVIEW_SEARCH_SECTIONS = [
         anchorId: 'knowledge-base',
         heading: 'Knowledge Base',
         text:
-            'The GLKB knowledge graph is built from the full PubMed corpus and encodes gene-disease associations, pathway memberships, co-occurrence statistics, and ontology hierarchies across 263 million biomedical terms and 14.6 million relationships.',
+            'GLKB is built from PubMed: 41.2M+ papers, 3.71M+ biomedical terms (genes, diseases, chemicals, variants and more) and 14.6M+ relationships between them, each linked to the papers that report it. Searches also reach PubMed directly, so recent papers are found too.',
     },
 ];
 
@@ -231,10 +236,12 @@ const OverviewLanding = ({ navigate }) => {
                         <div className="api-docs-overview-copy">
                             <h1>GLKB API</h1>
                             <p>
-                                A researcher investigating 1,500 candidate genes cannot read 15,000
-                                abstracts, but automating with a general LLM trades reliability for speed.
-                                GLKB addresses both: send a list of genes, variants, or drug targets and
-                                get back cited answers, grounded in 263M+ biomedical terms and live PubMed.
+                                Ask GLKB a biomedical question from your own code and get back an
+                                answer that cites the PubMed papers it rests on. Choose how deep it
+                                goes: a cited answer in seconds, or a research report in minutes.
+                                Send one question, or one per gene, variant or drug in a list. GLKB
+                                draws on 41.2M+ papers and a knowledge graph of 3.71M+ biomedical
+                                terms.
                             </p>
                             <div className="api-docs-overview-actions">
                                 <button
@@ -258,7 +265,7 @@ const OverviewLanding = ({ navigate }) => {
                     <div className="api-docs-overview-stats" aria-label="Knowledge graph stats">
                         <article className="api-docs-overview-stat-card">
                             <div className="api-docs-overview-stat-copy">
-                                <p>263M+</p>
+                                <p>3.71M+</p>
                                 <h3>Biomedical Terms</h3>
                             </div>
                             <img src={resolveImageAssetUrl(dnaIcon)} alt="Biomedical terms" className="api-docs-overview-stat-icon" />
@@ -318,9 +325,10 @@ const OverviewLanding = ({ navigate }) => {
                 <section id="knowledge-base" className="api-docs-overview-section">
                     <h2>Knowledge base</h2>
                     <p>
-                        The GLKB knowledge graph is built from the full PubMed corpus and encodes
-                        gene-disease associations, pathway memberships, co-occurrence statistics, and ontology
-                        hierarchies across 263 million biomedical terms and 14.6 million relationships.
+                        GLKB is built from PubMed: 41.2M+ papers, 3.71M+ biomedical terms (genes,
+                        diseases, chemicals, variants and more) and 14.6M+ relationships between them,
+                        each linked to the papers that report it. Searches also reach PubMed directly,
+                        so recent papers are found too.
                     </p>
                 </section>
                 <div className="api-docs-overview-end-space" aria-hidden="true" />

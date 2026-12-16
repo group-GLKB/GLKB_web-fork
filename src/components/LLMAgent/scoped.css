@@ -2585,13 +2585,22 @@ button.ip-head-left {
 }
 
 .ip-head-icon {
+    flex-shrink: 0;
     font-size: 16px !important;
     color: var(--color-brand-primary);
 }
 
 /* Title transition is fade-out-to-blank then fade-in — NOT a crossfade
-   (MOTION-SPEC §3: there is a fully blank frame at the midpoint). */
+   (MOTION-SPEC §3: there is a fully blank frame at the midpoint).
+   One line, cut with an ellipsis where it does not fit. Without min-width and overflow the
+   nowrap title kept its full width on a phone and ran under the clock on the right ("Searching
+   the literature and the knowledge graph" over "0:08", glkb.org 2026-12-16). The step list
+   under the bar repeats the full text, so the cut loses nothing, and one line keeps the header
+   from changing height as the stages change. */
 .ip-head-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-family: 'DM Sans', sans-serif;
     font-size: 16px;
     font-weight: 600;
@@ -2605,6 +2614,7 @@ button.ip-head-left {
 .ip-head-title.fading { opacity: 0; }
 
 .ip-head-caret {
+    flex-shrink: 0;
     font-size: 16px !important;
     color: var(--color-text-tertiary);
     transition: transform 0.18s ease;

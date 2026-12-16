@@ -1,82 +1,99 @@
 # Variant & GWAS Interpretation
-### Prioritize candidate causal genes at GWAS loci with literature evidence.
+### Read the literature behind the genes at your GWAS loci or variants.
 
 ## When to use
 
-You have a list of variants from a GWAS, whole-exome/genome sequencing, or fine-mapping analysis and need to prioritize which genes are most likely functional and disease-relevant before investing in experimental follow-up.
+You have genes from GWAS loci, fine-mapping, or exome or genome sequencing, and you want to know which ones the literature already links to the disease, so you can choose what to test first.
 
-## Example: GWAS fine-mapping prioritization
+## Example: genes at type 2 diabetes loci
 
-A T2D GWAS identifies 200 fine-mapped loci. For each credible set gene, the question is: does the literature support a functional mechanism linking this gene to beta cell biology or glucose homeostasis? Manual curation at 200 genes takes weeks; the batch endpoint returns a prioritized list with citations in under an hour.
+A type 2 diabetes GWAS gives a set of fine-mapped loci. For each candidate gene, the question is whether published work supports a way it could affect beta cells or glucose control.
 
-## Prompt template
+## The question
 
 ```python
-GWAS_PROMPT = """Evaluate the gene {item} as a candidate causal gene at a Type 2 diabetes GWAS locus.
+TEMPLATE = """Evaluate {item} as a candidate causal gene at a type 2 diabetes GWAS locus.
 
-Search GLKB and PubMed for:
-1. Any published functional evidence linking {item} to beta cell biology, insulin
-   secretion, insulin resistance, or glucose homeostasis
-2. Human genetic evidence beyond GWAS: rare coding variants, eQTL colocalisation,
-   Mendelian phenotypes
-3. Mouse or cell-line KO/KD phenotypes relevant to diabetes
-4. Expression: is {item} expressed in human islets, liver, or muscle?
-
-### {item}
-- **Functional evidence:** [1-2 sentences or "none found"]
-- **Genetic evidence beyond GWAS:** [evidence or "none found"]
-- **Model organism phenotype:** [phenotype or "none found"]
-- **Islet expression:** [Yes / No / Unknown]
-- **Priority:** [High / Medium / Low]
-- **PMIDs:** [up to 3]"""
+Answer with exactly these lines:
+- **Functional evidence:** published work linking it to beta cells, insulin secretion, insulin resistance or glucose control, in 1 or 2 sentences, or "none found"
+- **Genetic evidence beyond GWAS:** rare coding variants, eQTL colocalisation or Mendelian phenotypes, or "none found"
+- **Model organism phenotype:** a relevant knockout or knockdown phenotype, or "none found"
+- **Islet expression:** yes, no or unknown
+- **Priority:** high, medium or low"""
 ```
 
 ## Code
 
 ```python
-import json, re, requests, pandas as pd, os
+import csv
+import os
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
-def extract_field(text, field):
-	m = re.search(rf"\*\*{field}:\*\*\s*(.+?)(?=\n-|\Z)", text, re.S)
-	return m.group(1).strip() if m else ""
+import requests
 
-locus_genes = ["TCF7L2", "KCNJ11", "SLC30A8", "CDKAL1", ...]  # 200 GWAS genes
-records = []
+BASE_URL = "{{API_BASE_URL}}"
+session = requests.Session()
+session.headers["Authorization"] = f"Bearer {os.environ['GLKB_API_KEY']}"
 
-with requests.post(
-	"https://api.glkb.dev/apps/glkb/users/me/batch",  # <!-- DEV: confirm URL -->
-	headers={"Authorization": f"Bearer {os.environ['GLKB_API_KEY']}"},
-	json={"items": locus_genes, "prompt_template": GWAS_PROMPT, "concurrency": 10},
-	stream=True,
-	timeout=7200,
-) as r:
-	r.raise_for_status()
-	for line in r.iter_lines():
-		if line and line.startswith(b"data:"):
-			ev = json.loads(line[5:])
-			if ev.get("status") == "done":
-				records.append({
-					"gene":     ev["item"],
-					"priority": extract_field(ev["response"], "Priority"),
-					"summary":  extract_field(ev["response"], "Functional evidence"),
-					"pmids":    extract_field(ev["response"], "PMIDs"),
-				})
 
-df = pd.DataFrame(records)
-df[df["priority"] == "High"].to_csv("high_priority_loci.csv", index=False)
+def ask(question, max_articles=8):
+    for attempt in range(4):
+        r = session.post(f"{BASE_URL}/api-key-agent/ask",
+                         json={"question": question, "max_articles": max_articles}, timeout=600)
+        busy = r.status_code == 429 or r.status_code >= 500 or (
+            r.status_code == 402 and r.json()["detail"].get("reserved_by_running_calls"))
+        if busy:                                  # wait for running calls, then try again
+            time.sleep(5 * 2 ** attempt)
+            continue
+        r.raise_for_status()
+        return r.json()
+    r.raise_for_status()
+
+
+def field(answer, name):
+    m = re.search(rf"\*\*{name}:\*\*\s*(.+)", answer)
+    text = m.group(1).strip() if m else ""
+    text = re.sub(r"\[(\d+)\]\([^)]*\)", r"[\1]", text)
+    return re.sub(r"\[\[c\d+\]\]", "", text).strip()
+
+
+FIELDS = ["Functional evidence", "Genetic evidence beyond GWAS", "Model organism phenotype",
+          "Islet expression", "Priority"]
+
+
+def interpret(gene):
+    result = ask(TEMPLATE.format(item=gene))
+    answer = result["answer"].split("\n## Citations")[0]
+    row = {"gene": gene, **{name: field(answer, name) for name in FIELDS}}
+    row["pmids"] = ";".join(ref["pmid"] for ref in result["references"])
+    return row
+
+
+locus_genes = ["TCF7L2", "KCNJ11", "SLC30A8", "CDKAL1"]   # your list
+
+rows = []
+with ThreadPoolExecutor(max_workers=5) as pool:
+    futures = {pool.submit(interpret, g): g for g in locus_genes}
+    for future in as_completed(futures):
+        try:
+            rows.append(future.result())
+        except requests.HTTPError as error:
+            print(futures[future], "failed:", error)
+
+order = {"high": 0, "medium": 1, "low": 2}
+rows.sort(key=lambda row: order.get(row["Priority"].lower().split()[0] if row["Priority"] else "", 3))
+with open("locus_genes.csv", "w", newline="") as out:
+    writer = csv.DictWriter(out, fieldnames=["gene", *FIELDS, "pmids"])
+    writer.writeheader()
+    writer.writerows(rows)
 ```
 
-## Sample output
+## What to expect
 
-```
-gene,     priority,  summary,                                          pmids
-TCF7L2,   High,      Regulates Wnt signaling in beta cell survival,    12345678 23456789
-KCNJ11,   High,      Encodes Kir6.2 subunit of KATP channel in islets, 34567890
-CDKAL1,   Medium,    tRNA modification role; indirect islet evidence,  none found
-```
+Well-known loci such as TCF7L2 and KCNJ11 come back with strong functional and genetic evidence. A gene with little published biology comes back "none found" in most lines, which helps you decide where an experiment would add the most.
 
-A T2D GWAS identifies 200 fine-mapped loci. For each credible set gene, the question is: does the literature support a functional mechanism linking this gene to beta cell biology or glucose homeostasis? Manual curation at 200 genes takes weeks; the batch endpoint returns a prioritized list with citations in under an hour.
-
-[[[glkb-info]]]Extending to rare variants
-Replace locus gene names with GENE:p.VAR strings and ask the agent to retrieve functional domain context, known pathogenic variants at the same residue, and ClinVar classifications. The same prompt structure applies.
+[[[glkb-info]]]Variants instead of genes
+Put variants in the list instead, written as `GENE:p.Arg123Trp` or as an rsID, and ask about the protein domain, other disease-causing variants at the same position, and ClinVar classifications. The rest of the code stays the same.
 [[[/glkb-info]]]

@@ -342,7 +342,12 @@ export const answerOptionsOf = (value) => {
  */
 export const searchLimitOf = (value) => (value === 'context' || value === 'calls' ? value : null);
 
-export const frameToUpdate = (data) => {
+// The wording an agent marker gets on the Investigate panel. The agent's frames carry one name,
+// GLKBAgent, for chat and deep research alike, so the panel says what kind of run it is from the
+// stream it is reading, not from the name.
+export const INVESTIGATE_AGENT_LABEL = 'Running deep investigation';
+
+export const frameToUpdate = (data, { investigate = false } = {}) => {
     if (!data || typeof data !== 'object') return null;
     const detail = data.detail && typeof data.detail === 'object' ? data.detail : {};
     const funnel = extractFunnelMetrics(data);
@@ -355,7 +360,7 @@ export const frameToUpdate = (data) => {
     // ("[TOOL CALL] article_search | Input: {…}"), so it is mapped to its
     // step.json wording before it can reach the panel as a label.
     const label = data.label || detail.label || data.message
-        || humanizeTrace(data.content) || '';
+        || humanizeTrace(data.content, investigate ? { agentLabel: INVESTIGATE_AGENT_LABEL } : {}) || '';
     const phase =
         data.phase ||
         detail.phase ||
@@ -586,7 +591,7 @@ export class LLMAgentService {
                     try {
                         const jsonStr = line.substring(6);
                         const data = JSON.parse(jsonStr);
-                        const update = frameToUpdate(data);
+                        const update = frameToUpdate(data, { investigate: investigateEnabled });
                         if (update) onUpdate(update);
                     } catch (e) {
                         console.error('Error parsing stream chunk:', e, 'Line:', line);

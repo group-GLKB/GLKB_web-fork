@@ -1,120 +1,111 @@
 # Gene List Prioritization
-### Score thousands of candidate genes against the literature in minutes.
+### Score a list of candidate genes against the literature.
 
 ## When to use
 
-You have a ranked list of candidate genes — from a screen, GWAS, DEG analysis, or co-expression module — and need to know which ones have existing literature support for a specific biological role.
+You have a list of candidate genes, from a screen, a GWAS, a DEG analysis or a co-expression module, and you want to know which ones the literature already supports for a specific biological role.
 
 ## Example: scoring differentiation drivers
 
-The following pipeline scored ~1,500 candidate genes per pancreatic cell type for their potential as overexpression targets in directed differentiation. Genes come from an in-silico CRISPR KO screen; KO correlation measures how much each gene's loss disrupts the cell type's transcriptional identity.
-
-Each gene receives a Differentiation Perturbation Score (DPS) from 1–10:
+A lab scored candidate genes for their potential to push stem cells toward a pancreatic **beta cell** identity when overexpressed. Each gene gets a score from 1 to 10:
 
 | Score | Meaning |
 | --- | --- |
-| 9-10 | Direct published evidence of overexpression driving differentiation |
-| 7-8 | Required for identity (KO causes loss/transdifferentiation), known co-regulator |
-| 5-6 | Cell-type-specific expression, functional pathway association |
-| 3-4 | General tissue expression, indirect association |
+| 9-10 | Published evidence that overexpressing it drives beta-cell differentiation |
+| 7-8 | Required for beta-cell identity, or a known partner of the core regulators |
+| 5-6 | Expressed specifically in beta cells, or on a related pathway |
+| 3-4 | Expressed in the tissue, or only indirectly linked |
 | 1-2 | No relevant evidence found |
 
-## Prompt template
+## The question
+
+One gene per call. The anchors at the end keep the scores comparable across genes (see [Prompt templates](/api-docs/prompt-templates#calibration-anchors)).
 
 ```python
-PROMPT = """You are a biomedical research agent scoring candidate genes as overexpression
-targets for driving iPSC differentiation toward human pancreatic **beta cell** identity.
+TEMPLATE = """Score the gene {item} as an overexpression target for driving stem cells
+toward human pancreatic beta-cell identity, from 1 to 10.
 
-**Genes to analyze (10):** {item}
+Consider: a direct role in beta-cell differentiation or identity; membership in the core
+beta-cell network (PDX1, NKX6-1, NKX2-2, NEUROD1, NEUROG3, MAFA); links to type 1 or type 2
+diabetes, MODY or congenital hyperinsulinism; a role in insulin secretion or beta-cell
+maturation; how specifically it is expressed in human beta cells.
+For calibration: PDX1 = 10, NKX6-1 = 9, a gene with no islet literature = 1.
 
-For each gene, search GLKB and PubMed for:
-1. Direct role in beta cell differentiation, specification, or identity
-2. Membership in the core beta TF network: PDX1, NKX6.1, NKX2.2, NEUROD1, NGN3, MAFA
-3. Gene-disease associations: T1D, T2D, MODY, congenital hyperinsulinism
-4. Role in insulin secretion or beta cell maturation
-5. Expression specificity in human islet beta cells
-
-Benchmark: PDX1=10, NKX6.1=9
-
-**Output format - one block per gene:**
-### [GENE_SYMBOL] - DPS: [X]/10
-- **Evidence:** [1-2 sentences of strongest finding]
-- **PMIDs:** [up to 3 PMIDs, or "none found"]
-- **Rationale:** [what drove the score up or down]"""
+Answer with exactly these lines:
+- **Score:** N/10
+- **Evidence:** the strongest finding, in 1 or 2 sentences
+- **Rationale:** what raised or lowered the score"""
 ```
-
-10 genes are packed per `{item}` to amortize the GLKB + PubMed overhead across a mini-batch.
 
 ## Code
 
 ```python
-import csv, json, re, requests
+import csv
+import os
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
-BASE_URL = "https://api.glkb.dev"  # <!-- DEV: replace with production base URL -->
+import requests
 
-def pack_batches(genes, batch_size=10):
-	return [", ".join(genes[i:i + batch_size])
-			for i in range(0, len(genes), batch_size)]
+BASE_URL = "{{API_BASE_URL}}"
+session = requests.Session()
+session.headers["Authorization"] = f"Bearer {os.environ['GLKB_API_KEY']}"
 
-def parse_dps_response(text, gene_to_corr):
-	records = []
-	for block in re.split(r"\n(?=###\s)", text.strip()):
-		m = re.match(r"###\s+(\S+)\s+[—\-]+\s+DPS:\s*(\d+(?:\.\d+)?)/10", block)
-		if not m:
-			continue
-		gene, score = m.group(1), float(m.group(2))
-		ev = re.search(r"\*\*Evidence:\*\*\s*(.+?)(?=\n-|\Z)", block, re.S)
-		pm = re.search(r"\*\*PMIDs:\*\*\s*(.+?)(?=\n-|\Z)", block, re.S)
-		ra = re.search(r"\*\*Rationale:\*\*\s*(.+?)(?=\n-|\Z)", block, re.S)
-		records.append({
-			"gene":          gene,
-			"dps_score":     score,
-			"ko_correlation": gene_to_corr.get(gene, ""),
-			"evidence":      ev.group(1).strip() if ev else "",
-			"pmids":         pm.group(1).strip() if pm else "",
-			"rationale":     ra.group(1).strip() if ra else "",
-		})
-	return records
 
-genes = ["PDX1", "NKX6-1", "RYR2", ...]  # up to 1,500 genes
-gene_to_corr = {}                          # optional: map gene -> KO correlation score
-batches = pack_batches(genes)
+def ask(question, max_articles=5):
+    for attempt in range(4):
+        r = session.post(f"{BASE_URL}/api-key-agent/ask",
+                         json={"question": question, "max_articles": max_articles}, timeout=600)
+        busy = r.status_code == 429 or r.status_code >= 500 or (
+            r.status_code == 402 and r.json()["detail"].get("reserved_by_running_calls"))
+        if busy:                                  # wait for running calls, then try again
+            time.sleep(5 * 2 ** attempt)
+            continue
+        r.raise_for_status()
+        return r.json()
+    r.raise_for_status()
 
-with open("scores.csv", "w", newline="") as f:
-	writer = csv.DictWriter(
-		f, fieldnames=["gene", "dps_score", "ko_correlation",
-					   "evidence", "pmids", "rationale"]
-	)
-	writer.writeheader()
 
-	with requests.post(
-		f"{BASE_URL}/apps/glkb/users/me/batch",  # <!-- DEV: confirm URL -->
-		headers={
-			"Authorization": f"Bearer {os.environ['GLKB_API_KEY']}",
-			"Content-Type": "application/json",
-		},
-		json={"items": batches, "prompt_template": PROMPT, "concurrency": 5},
-		stream=True,
-		timeout=7200,
-	) as r:
-		r.raise_for_status()
-		for line in r.iter_lines():
-			if line and line.startswith(b"data:"):
-				event = json.loads(line[5:])
-				if event.get("status") == "done":
-					writer.writerows(
-						parse_dps_response(event["response"], gene_to_corr)
-					)
-					f.flush()
+def field(answer, name):
+    """The text after '- **name:**', with citation links shortened to [PMID]."""
+    m = re.search(rf"\*\*{name}:\*\*\s*(.+)", answer)
+    text = m.group(1).strip() if m else ""
+    text = re.sub(r"\[(\d+)\]\([^)]*\)", r"[\1]", text)    # [PMID](url) -> [PMID]
+    return re.sub(r"\[\[c\d+\]\]", "", text).strip()        # drop [[cN]] markers
+
+
+def score(gene):
+    result = ask(TEMPLATE.format(item=gene))
+    answer = result["answer"].split("\n## Citations")[0]
+    m = re.search(r"(\d+(?:\.\d+)?)\s*/\s*10", field(answer, "Score"))
+    return {
+        "gene": gene,
+        "score": float(m.group(1)) if m else "",
+        "evidence": field(answer, "Evidence"),
+        "rationale": field(answer, "Rationale"),
+        "pmids": ";".join(ref["pmid"] for ref in result["references"]),
+        "charged_usd": result["usage"]["charged_usd"],
+    }
+
+
+genes = ["PDX1", "MAFA", "RYR2", "RSPH1"]   # your list
+
+with ThreadPoolExecutor(max_workers=5) as pool, open("scores.csv", "w", newline="") as out:
+    writer = csv.DictWriter(out, fieldnames=["gene", "score", "evidence", "rationale", "pmids", "charged_usd"])
+    writer.writeheader()
+    futures = {pool.submit(score, g): g for g in genes}
+    for future in as_completed(futures):
+        try:
+            writer.writerow(future.result())
+        except requests.HTTPError as error:
+            print(futures[future], "failed:", error)
 ```
 
-## Sample output
+## What to expect
 
-```
-gene,   dps_score, ko_correlation, evidence,                                       pmids,    rationale
-PDX1,   10.0,      0.521,          Overexpression drives beta cell differentiation, 34567890, Benchmark anchor.
-RYR2,   6.0,       0.614,          RyR2 loss impairs GSIS in an insulinoma model,   28765432, Ca2+ handling in beta cells.
-RSPH1,  1.0,       0.831,          Cilia structural biology - no pancreatic evidence, none found, No islet linkage.
-```
+At the default level, `medium`, each gene takes 25 to 45 seconds and usually costs $0.03 to $0.08, so 1,000 genes cost about $60. Five at a time, that is a few hours of running. For a faster first pass, add `"effort": "low"` to the request body, or try the cheaper `gpt-6-luna` model (see [Effort levels](/api-docs/effort-levels) and [Models](/api-docs/models)). Try 10 genes whose scores you can judge yourself before running the whole list, and read the cited papers behind the top scores before acting on them.
 
-At `concurrency=5`, 1,500 genes complete in approximately 30 minutes. The output CSV feeds directly into downstream ranking, GSEA, or differential filtering.
+[[[glkb-info]]]Fewer, longer calls
+You can put several genes in one question ("Score each of these 10 genes ...") to make fewer calls. Each answer then shares its citations across the genes, and a gene with little literature can get a thin answer. Compare a sample with one-gene-per-call results before you rely on it.
+[[[/glkb-info]]]
