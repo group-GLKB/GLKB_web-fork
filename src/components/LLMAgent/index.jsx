@@ -453,6 +453,11 @@ const STEP_LABELS = stepLabels || {};
 // the cap is generous on purpose: giving up early is the expensive mistake here — it turns an
 // answer that is still coming into a message that says it is gone.
 const RESUME_POLL_MS = 3000;
+/* A Stop pressed before the run's `Started` frame waits this long for it (handleStopStreaming),
+   then lets go of the socket and tries to cancel the run by its session this many times. */
+const STOP_BEFORE_START_GRACE_MS = 8000;
+const STOP_BEFORE_START_RETRIES = 5;
+const STOP_BEFORE_START_RETRY_MS = 2000;
 const RESUME_MAX_POLLS = 300;      // 15 minutes
 const RESUME_LOST_MESSAGE =
     'This answer could not be recovered after the page was reloaded. Please ask again.';
@@ -2390,6 +2395,9 @@ function LLMAgent({ isRouteActive = true }) {
      */
     const stoppedResumeKeyRef = useRef(null);
     const stopRequestedStreamRef = useRef(null);
+    /* The view's turn's own run record (turnRun.js), for a Stop pressed before its run has a
+       name: the fallback below may only cancel a run that record can show is this turn's. */
+    const activeTurnRunRef = useRef(null);
     /* Each submitted run's settlement, by stream id: resolved when its `finally` has run — its
        registry mark down, its view flags reset. A clarify retry waits on it before starting
        over in the same conversation (see `submitClarification`). */
@@ -4734,6 +4742,7 @@ function LLMAgent({ isRouteActive = true }) {
            here, at the point where the turn is certain to start. */
         const turnRun = createTurnRun({ precedingRunIds: [runIdRef.current] });
         runIdRef.current = null;
+        activeTurnRunRef.current = turnRun;
 
         // Create new user message
         const newMessage = {
@@ -5108,7 +5117,11 @@ function LLMAgent({ isRouteActive = true }) {
                 }
                 abortControllerRef.current = abortController;
             }
+            // Set when a Stop pressed before `Started` is carried out on it: the frames that
+            // arrived in the same chunk behind it are not drawn.
+            let stoppedAtStart = false;
             await llmService.chat(inputText, abortController, (update) => {
+                if (stoppedAtStart) return;
                 trackQuerySubmitSuccess(update);
                 const isActiveStream = activeStreamIdRef.current === streamId;
                 if (!isActiveStream
@@ -5161,6 +5174,7 @@ function LLMAgent({ isRouteActive = true }) {
                            nothing of substance to save by being faster. */
                         if (stopRequestedStreamRef.current === streamId) {
                             stopRequestedStreamRef.current = null;
+                            stoppedAtStart = true;
                             if (update.runId) {
                                 llmService.cancelRun(update.runId, {
                                     investigate: investigateEnabled,
@@ -6668,6 +6682,59 @@ function LLMAgent({ isRouteActive = true }) {
            logged and ignored rather than blocking the user from stopping their view. */
         const runId = runIdRef.current;
         const investigate = Boolean(runningInvestigateRef.current);
+        const pendingStreamId = activeStreamIdRef.current;
+        /* Stop before this turn's run has a name (its `Started` frame not yet in).
+
+           Aborting the socket here is what made an early Stop do nothing (prod report
+           2026-12-15): the backend runs the agent detached from the socket, so the run went
+           on, answered, saved and charged — and the abort meant the `Started` frame, the one
+           place the submit stops its run by id, never arrived. So the socket is LEFT OPEN:
+           the stop is recorded, the bubble says so, and the submit cancels the run by id the
+           moment `Started` names it, then lets go. The backend then saves the stopped note
+           and closes the turn as a reader's Stop (`cancel_chat_run`; it settles the turn's
+           credits as for any Stop after the run started).
+
+           If `Started` never comes (a request stuck before the agent, a Started with no run
+           id), the fallback lets go of the socket after a grace period and cancels by the
+           session — only a run this turn's record can show is its own (turnRun.js), never the
+           previous turn's. A guest's run cannot be cancelled at all (the cancel needs the
+           owner's token), so a guest's Stop only lets go, as before. */
+        const awaitingStart = Boolean(pendingStreamId) && !runId && !isGuest
+            && !resumingConversationRef.current;
+        if (awaitingStart) {
+            if (stopRequestedStreamRef.current === pendingStreamId) return;
+            stopRequestedStreamRef.current = pendingStreamId;
+            const turn = activeTurnRunRef.current;
+            const stopSessionId = sessionIdRef.current;
+            setStreamingStepName('Stopping…');
+            updateRunningChatHistory((prev) => withStoppedMessage(prev, { investigate }));
+            window.setTimeout(async () => {
+                // `Started` arrived and dealt with it (it clears the mark), or a new turn did.
+                if (stopRequestedStreamRef.current !== pendingStreamId) return;
+                if (activeStreamIdRef.current === pendingStreamId && abortControllerRef.current) {
+                    abortControllerRef.current.abort();
+                }
+                if (!stopSessionId || !turn) return;
+                for (let attempt = 0; attempt < STOP_BEFORE_START_RETRIES; attempt += 1) {
+                    try {
+                        // eslint-disable-next-line no-await-in-loop
+                        const run = await llmService.getRun({ sessionId: stopSessionId });
+                        if (run?.run_id && turn.claim(run) === RUN_MINE) {
+                            if (run.status === 'running') {
+                                // eslint-disable-next-line no-await-in-loop
+                                await llmService.cancelRun(run.run_id, { investigate });
+                            }
+                            return;
+                        }
+                    } catch (error) {
+                        logDev('cancelRun (stop before start) failed', error);
+                    }
+                    // eslint-disable-next-line no-await-in-loop
+                    await new Promise((resolve) => { window.setTimeout(resolve, STOP_BEFORE_START_RETRY_MS); });
+                }
+            }, STOP_BEFORE_START_GRACE_MS);
+            return;
+        }
         if (runId) {
             llmService.cancelRun(runId, { investigate }).catch((error) => {
                 logDev('cancelRun failed', error);
@@ -6729,7 +6796,7 @@ function LLMAgent({ isRouteActive = true }) {
            not swap one for the other. A run that had already streamed text keeps it: partial
            work is still worth reading. */
         updateRunningChatHistory((prev) => withStoppedMessage(prev, { investigate }));
-    }, [applyPendingClarification, llmService, updateRunningChatHistory]);
+    }, [applyPendingClarification, isGuest, llmService, updateRunningChatHistory]);
 
     const renderMessages = () => {
         // Only the last assistant card is the one being written, and every use of the live-run

@@ -60,3 +60,36 @@ describe('recovering a turn after the stream drops', () => {
         expect(guard).toBeLessThan(turn.indexOf("if (run && (run.status === 'complete' || run.response)) {"));
     });
 });
+
+describe('Stop before the run has a name', () => {
+    const stop = () => between('const handleStopStreaming = useCallback(() => {', 'const renderMessages = () => {');
+
+    it('keeps the socket open, so the Started frame that names the run still arrives', () => {
+        const body = stop();
+        const branch = between('if (awaitingStart) {', 'if (runId) {\n            llmService.cancelRun(runId');
+        expect(body).toContain('const awaitingStart = Boolean(pendingStreamId) && !runId && !isGuest');
+        expect(branch).toContain('stopRequestedStreamRef.current = pendingStreamId;');
+        // It returns before the ordinary Stop's abort; the only abort in it is the fallback's.
+        expect(branch.trim().endsWith('return;\n        }')).toBe(true);
+        const fallback = branch.indexOf('window.setTimeout(async () => {');
+        expect(fallback).toBeGreaterThan(-1);
+        expect(branch.indexOf('abortControllerRef.current.abort()')).toBeGreaterThan(fallback);
+    });
+
+    it('the fallback lets go only if Started never dealt with it, and cancels only this turn\'s run', () => {
+        const branch = between('if (awaitingStart) {', 'if (runId) {\n            llmService.cancelRun(runId');
+        expect(branch).toContain('if (stopRequestedStreamRef.current !== pendingStreamId) return;');
+        expect(branch).toMatch(/if \(run\?\.run_id && turn\.claim\(run\) === RUN_MINE\) \{\s*if \(run\.status === 'running'\) \{/);
+    });
+
+    it('the submit cancels the run by the id its Started frame names, then lets go', () => {
+        const started = between('if (stopRequestedStreamRef.current === streamId) {', '/* The Started frame\'s phase');
+        expect(started).toContain('stoppedAtStart = true;');
+        expect(started).toMatch(/llmService\.cancelRun\(update\.runId, \{\s*investigate: investigateEnabled,/);
+        expect(started.indexOf('llmService.cancelRun(update.runId'))
+            .toBeLessThan(started.indexOf('abortController.abort();'));
+        // Frames behind Started in the same chunk are not drawn.
+        expect(between('let stoppedAtStart = false;', 'trackQuerySubmitSuccess(update);'))
+            .toContain('if (stoppedAtStart) return;');
+    });
+});
