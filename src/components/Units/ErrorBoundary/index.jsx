@@ -16,6 +16,7 @@
  * on a half-arrived fragment heals on its own when the rest of the text lands.
  */
 import React from 'react';
+import { captureException } from '../../../utils/sentry';
 
 class ErrorBoundary extends React.Component {
     constructor(props) {
@@ -35,6 +36,10 @@ class ErrorBoundary extends React.Component {
             error,
             info?.componentStack,
         );
+        captureException(error, {
+            tags: { type: 'render', boundary: this.props.label || 'render failure' },
+            extra: { componentStack: info?.componentStack },
+        });
     }
 
     componentDidUpdate(prevProps) {

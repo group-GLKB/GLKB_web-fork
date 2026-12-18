@@ -182,6 +182,14 @@ describe('the stream', () => {
         expect(frames[2].answer).toBe('RFX6 is');
     });
 
+    // prod report 2026-12-15: the guest's per-browser cookie has to go with the request.
+    it('sends a guest\'s side question with credentials, so the guest cookie is counted', async () => {
+        localStorage.removeItem('access_token');
+        axios.post.mockResolvedValue({ data: '' });
+        await streamSideChat({ question: 'q' }, {});
+        expect(axios.post.mock.calls[0][2].withCredentials).toBe(true);
+    });
+
     it('turns a refusal into error.refusal', async () => {
         const error = new Error('429');
         error.response = { status: 429, data: JSON.stringify({ detail: { code: 'INSUFFICIENT_CREDITS', message: 'Not enough credits.' } }) };

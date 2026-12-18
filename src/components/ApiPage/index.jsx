@@ -132,7 +132,7 @@ const normalizeKey = (entry) => ({
 
 const ApiPage = () => {
     const navigate = useNavigate();
-    const { user } = useAuth();
+    const { user, isAuthenticated, loading: authLoading, openLoginModal } = useAuth();
     const [keys, setKeys] = useState([]);
     const [isPhoneDevice, setIsPhoneDevice] = useState(isPhoneViewport);
     const [mobileDrawerKeyId, setMobileDrawerKeyId] = useState(null);
@@ -142,6 +142,7 @@ const ApiPage = () => {
     const [usageSummary, setUsageSummary] = useState({
         apiList: [],
         balanceRemaining: 0,
+        thisMonth: null,
     });
     const [createOpen, setCreateOpen] = useState(false);
     const [createName, setCreateName] = useState('');
@@ -202,14 +203,18 @@ const ApiPage = () => {
         [keys, usageById]
     );
 
-    const usageTotals = useMemo(() => (usageSummary.apiList || [])
-        .filter((entry) => Number(entry?.is_delete || 0) !== 1)
-        .reduce((acc, entry) => {
-            acc.queries += Number(entry.query_count ?? entry.queries ?? 0);
-            acc.tokens += Number(entry.token ?? entry.token_usage ?? 0);
-            acc.cost += centsToDollars(entry.api_costs);
-            return acc;
-        }, { queries: 0, tokens: 0, cost: 0 }), [usageSummary.apiList]);
+    // The tiles sit under "Usage this month", so they show the backend's calendar-month window
+    // (`this_month`, UTC). They used to add up each key's all-time counters, so "this month"
+    // was everything ever spent (prod report 2026-12-15). Deleted keys' calls are in the window
+    // too: they were made, and paid for, this month.
+    const usageTotals = useMemo(() => {
+        const month = usageSummary.thisMonth;
+        return {
+            queries: Number(month?.queries ?? 0),
+            tokens: Number(month?.total_tokens ?? 0),
+            cost: Number(month?.cost_usd ?? 0),
+        };
+    }, [usageSummary.thisMonth]);
 
     const mobileDrawerEntry = useMemo(
         () => mergedKeys.find((entry) => entry.id === mobileDrawerKeyId) || null,
@@ -239,9 +244,10 @@ const ApiPage = () => {
             setUsageSummary({
                 apiList,
                 balanceRemaining: centsToDollars(data?.balance_remaining),
+                thisMonth: data?.this_month || null,
             });
         } catch (error) {
-            setUsageSummary({ apiList: [], balanceRemaining: 0 });
+            setUsageSummary({ apiList: [], balanceRemaining: 0, thisMonth: null });
         } finally {
             setLoadingUsage(false);
         }
@@ -265,10 +271,18 @@ const ApiPage = () => {
         }
     }, [isPhoneDevice]);
 
+    // A guest has no keys: asking for them was a 401, and the 401 handler sent the whole page to
+    // /login (prod report 2026-12-15). Wait for the session, then load, or offer the sign-in.
     useEffect(() => {
+        if (authLoading) return;
+        if (!isAuthenticated) {
+            setKeys([]);
+            openLoginModal();
+            return;
+        }
         loadKeys();
         loadUsage();
-    }, []);
+    }, [authLoading, isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleCreateSubmit = async () => {
         const trimmed = createName.trim();

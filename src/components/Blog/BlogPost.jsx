@@ -209,7 +209,7 @@ const BlogPost = () => {
 
     return (
         <div className="blog-page">
-            <PublicPageSeo title={`${post.title} | GLKB`} description={post.lede} image={post.thumb} datePublished={post.isoDate} article />
+            <PublicPageSeo title={`${post.title} | GLKB`} description={post.lede} image={post.ogImage} datePublished={post.isoDate} article />
 
             <BlogNav active="blog" />
 

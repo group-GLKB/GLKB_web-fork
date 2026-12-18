@@ -269,7 +269,7 @@ describe('a request that cannot be answered', () => {
     });
 });
 
-describe('off on glkb.org', () => {
+describe('when switched off', () => {
     it('sends the reader home, and asks the backend nothing', async () => {
         mockFlags.enabled = false;
         signIn();
@@ -278,9 +278,11 @@ describe('off on glkb.org', () => {
         expect(mockApi.calls).toEqual([]);
     });
 
-    it('is gated like the other new features, and the route goes home when it is off', () => {
+    // On everywhere since 2026-12-17 (prod report 2026-12-15: MCP sign-in could not work on
+    // glkb.org); the switch and the route's gate stay.
+    it('is on everywhere, and the route goes home when it is off', () => {
         const features = readFileSync(join(__dirname, '../../config/features.js'), 'utf-8');
-        expect(features).toContain('export const OAUTH_CONNECT_ENABLED = !isProductionSite();');
+        expect(features).toContain('export const OAUTH_CONNECT_ENABLED = true;');
         const routes = readFileSync(join(__dirname, '../../index.js'), 'utf-8');
         expect(routes).toContain('path="/oauth/authorize"');
         expect(routes).toContain('element={OAUTH_CONNECT_ENABLED ? <OAuthConsent /> : <Navigate to="/" replace />}');

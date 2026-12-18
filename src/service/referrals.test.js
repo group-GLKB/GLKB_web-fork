@@ -82,8 +82,10 @@ describe('the API', () => {
     it('reads a sign-in’s referral outcome', () => {
         expect(parseReferralResult(null)).toBeNull();
         expect(parseReferralResult({ applied: true, credits: 200, reason: null }))
-            .toEqual({ applied: true, credits: 200, reason: null });
+            .toEqual({ applied: true, credits: 200, reason: null, pending: false });
+        expect(parseReferralResult({ applied: true, credits: 200, reason: null, pending: true }))
+            .toEqual({ applied: true, credits: 200, reason: null, pending: true });
         expect(parseReferralResult({ applied: false, credits: 0, reason: 'not_eligible' }))
-            .toEqual({ applied: false, credits: 0, reason: 'not_eligible' });
+            .toEqual({ applied: false, credits: 0, reason: 'not_eligible', pending: false });
     });
 });

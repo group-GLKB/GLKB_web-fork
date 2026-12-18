@@ -33,17 +33,43 @@ export const fetchBalance = () => axios.get('/api/v1/balance/me')
  */
 export const BILLING_KINDS = { topup: 'Paid', refund: 'Refunded' };
 
-export const fetchBilling = () => axios.get('/api/v1/balance/transactions', { params: { limit: 200 } })
-    .then((response) => (response?.data?.items || [])
-        .filter((item) => BILLING_KINDS[item?.kind])
-        .map((item) => ({
-            id: item.id,
-            date: item.created_at,
-            amountUsd: Math.abs(num(item.amount_usd) || 0),
-            status: BILLING_KINDS[item.kind],
-            order: item.order_uid || null,
-        })))
-    .catch(() => null);
+const BILLING_PAGE = 200;   // the backend's largest page
+const BILLING_MAX_PAGES = 25;
+
+/**
+ * Asks the backend for the billing kinds only (`kind=topup,refund`), and follows the pages to
+ * the end. It used to read one page of every kind (the newest 200 lines) and filter here, so an
+ * account with a few hundred API charges since its last top-up saw no payments at all (prod
+ * report 2026-12-15). A backend without the `kind` filter answers with every kind: the lines are
+ * still filtered here, and the pages followed (up to 5,000 lines).
+ */
+export const fetchBilling = async () => {
+    try {
+        const rows = [];
+        for (let page = 0, offset = 0; page < BILLING_MAX_PAGES; page += 1) {
+            // eslint-disable-next-line no-await-in-loop
+            const response = await axios.get('/api/v1/balance/transactions', {
+                params: { limit: BILLING_PAGE, offset, kind: Object.keys(BILLING_KINDS).join(',') },
+            });
+            const items = response?.data?.items || [];
+            rows.push(...items);
+            offset += items.length;
+            const total = num(response?.data?.total);
+            if (items.length < BILLING_PAGE || (total !== null && offset >= total)) break;
+        }
+        return rows
+            .filter((item) => BILLING_KINDS[item?.kind])
+            .map((item) => ({
+                id: item.id,
+                date: item.created_at,
+                amountUsd: Math.abs(num(item.amount_usd) || 0),
+                status: BILLING_KINDS[item.kind],
+                order: item.order_uid || null,
+            }));
+    } catch (error) {
+        return null;
+    }
+};
 
 /** A fresh idempotency key, so a retried Purchase never buys twice. */
 export const newRequestId = () => {

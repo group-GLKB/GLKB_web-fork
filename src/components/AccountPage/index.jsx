@@ -329,7 +329,9 @@ const AccountPage = () => {
     const handleSignOut = async () => {
         setShowSignoutModal(false);
         await logout();
-        navigate('/');
+        // A full load, as the sidebar's sign-out does: the previous account's conversations and
+        // name are also held in memory by the pages, not only in storage.
+        window.location.href = '/';
     };
 
     const handleBackdropClick = (event, onClose) => {

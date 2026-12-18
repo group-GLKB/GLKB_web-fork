@@ -65,7 +65,8 @@ describe('re-sending the same Investigate turn', () => {
     });
 
     it('regenerate and edit already re-send the original question\'s files, whichever the mode', () => {
-        expect(source).toContain('attachments: chatHistory[index]?.attachments,');
+        expect(source).toContain('const editedQuestion = chatHistory[index];');
+        expect(source).toContain('attachments: editedQuestion?.attachments,');
         expect(source).toContain('attachments: userMessage.attachments,');
     });
 });

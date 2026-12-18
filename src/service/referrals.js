@@ -2,9 +2,11 @@
  * Invite a friend (glkb-backend `/api/v1/referrals`, `/api/v1/email-auth`).
  *
  *   every account has one fixed code; its link is `<site>/?ref=<code>`
- *   a friend who signs up a NEW account with it gets `invitee_credits` at once; the inviter gets
- *   `inviter_credits` after the friend's first charged question; at most `max_invites` friends
- *   per code are rewarded. Every amount comes from the server — nothing here is hard-coded.
+ *   a friend who signs up a NEW account with it gets `invitee_credits`, and the inviter
+ *   `inviter_credits`, both when the friend's first question is answered and charged (since
+ *   2026-12-17: before, the friend's came at sign-up, which made a code worth farming with new
+ *   accounts); an address that reaches another account's mailbox (a +tag, gmail's dots) is not a
+ *   new friend. At most `max_invites` friends per code are rewarded. Every amount comes from the server — nothing here is hard-coded.
  *
  * The backend tells a new device from a known one by an HttpOnly `glkb_guest` cookie, planted by
  * the code check on the landing page and read again at sign-in. So these calls carry cookies
@@ -139,5 +141,8 @@ export const parseReferralResult = (referral) => {
         applied: referral.applied === true,
         credits: num(referral.credits),
         reason: referral.reason || null,
+        // The bonus is promised, paid at the first answered question (a backend from before
+        // 2026-12-17 sends no `pending`: it paid at sign-up).
+        pending: referral.pending === true,
     };
 };

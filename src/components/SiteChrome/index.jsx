@@ -116,7 +116,8 @@ export const SiteFooter = ({ withCta = true, onViewDemo }) => {
                         {SHOW_API_DOCS && <Link to="/api-docs">API Docs</Link>}
                         <Link to="/terms">Terms of Use</Link>
                         <Link to="/privacy">Privacy Policy</Link>
-                        <button type="button">Refund &amp; Cancellation</button>
+                        {/* No refund policy page exists yet: until one does, refunds go through Contact Us. */}
+                        <Link to="/contact">Refund &amp; Cancellation</Link>
                         <Link to="/contact">Contact Us</Link>
                     </div>
                     <span className="site-footer-copyright">© 2026 Liu Lab</span>
