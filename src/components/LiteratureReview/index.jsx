@@ -63,6 +63,17 @@ const formatDate = (value) => {
     return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
+/* A review stopped before it delivered anything is refunded (backend, 2026-12-18): say so, as the
+   failures do. Without a refund in the frame (a Stop while an approved outline was being written:
+   the outline was the charge), just that it stopped. */
+export const stoppedNotice = (credits) => {
+    const refunded = Number(credits?.refunded);
+    if (!Number.isFinite(refunded) || refunded <= 0) return 'The review was stopped.';
+    return refunded === 1
+        ? 'The review was stopped. Your 1 credit was refunded.'
+        : `The review was stopped. Your ${refunded} credits were refunded.`;
+};
+
 export default function LiteratureReview() {
     const { publicId } = useParams();
     const location = useLocation();
@@ -263,7 +274,7 @@ export default function LiteratureReview() {
             navigate(`/literature-review/${frame.public_id}`, { replace: true });
         } else if (frame.step === 'Error') {
             run.finished = true;
-            setError(frame.error === 'stopped' ? 'The review was stopped.' : (frame.error || 'The review failed.'));
+            setError(frame.error === 'stopped' ? stoppedNotice(frame.credits) : (frame.error || 'The review failed.'));
             // An approval the service refused ran nothing: the outline still waits.
             setStatus(run.approving && frame.status === 400 ? 'outline' : 'error');
         }

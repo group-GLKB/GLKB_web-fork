@@ -8,7 +8,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
-import LiteratureReview from './index';
+import LiteratureReview, { stoppedNotice } from './index';
 import { getChatHistoryDetailByPublicId } from '../../service/ChatHistory';
 import { approveOutline, cancelReview, getReviewRun, streamReview } from '../../service/LiteratureReview';
 import { fetchCitations } from '../../service/Citation';
@@ -135,6 +135,31 @@ it('keeps the topic for another try after a stop', async () => {
     expect(mockNavigate).toHaveBeenLastCalledWith('/literature-review');
     expect(screen.getByLabelText('Topic')).toHaveValue('Osimertinib resistance');
     expect(screen.getByRole('button', { name: /Start writing/ })).toBeVisible();
+});
+
+// The backend refunds a review stopped before it delivered anything (2026-12-18), and says so.
+it('says a stopped review was refunded', async () => {
+    streamReview.mockImplementation(async (_req, onFrame) => {
+        onFrame({ step: 'Started', history_id: 8, public_id: 'p4', pipeline: 'literature_review' });
+        onFrame({ step: 'Error', error: 'stopped', stopped: true, credits: { refunded: 20, remaining: 180 } });
+    });
+    const { rerender } = render(<LiteratureReview />);
+    await startReview('Osimertinib resistance');
+    mockParams = { publicId: 'p4' };
+    rerender(<LiteratureReview />);
+    expect(screen.getByText('The review was stopped. Your 20 credits were refunded.')).toBeInTheDocument();
+});
+
+describe('stoppedNotice', () => {
+    it('names the refund when there was one', () => {
+        expect(stoppedNotice({ refunded: 20, remaining: 180 })).toBe('The review was stopped. Your 20 credits were refunded.');
+        expect(stoppedNotice({ refunded: 1 })).toBe('The review was stopped. Your 1 credit was refunded.');
+    });
+    it('says only that it stopped without one', () => {
+        expect(stoppedNotice(undefined)).toBe('The review was stopped.');
+        expect(stoppedNotice({ charged: 20, remaining: 160 })).toBe('The review was stopped.');
+        expect(stoppedNotice({ refunded: 0 })).toBe('The review was stopped.');
+    });
 });
 
 it('offers the finished review as LaTeX, Word and PDF from Export', async () => {
