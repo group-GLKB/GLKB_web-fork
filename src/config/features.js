@@ -48,8 +48,11 @@ export const INVESTIGATE_ENABLED = true;
 
 export const PRODUCTION_HOSTS = ['glkb.org', 'www.glkb.org'];
 
+// `glkb.org.` (the fully qualified form, with its trailing dot) is the same site: a browser
+// serves it and keeps the dot in `location.hostname`, which made glkb.org. a dev site
+// (prod report 2026-12-15). The trailing dots are dropped before comparing.
 export const isProductionSite = (hostname = (typeof window !== 'undefined' ? window.location.hostname : '')) => (
-    PRODUCTION_HOSTS.includes(String(hostname || '').toLowerCase())
+    PRODUCTION_HOSTS.includes(String(hostname || '').toLowerCase().replace(/\.+$/, ''))
 );
 
 /**

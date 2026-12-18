@@ -7,7 +7,7 @@ import { API_DOCS_ON_PRODUCTION, apiDocsShownOn, isProductionSite, LITERATURE_RE
 describe('isProductionSite', () => {
     it('is the public site, however it is spelt', () => {
         expect(PRODUCTION_HOSTS).toEqual(['glkb.org', 'www.glkb.org']);
-        ['glkb.org', 'www.glkb.org', 'GLKB.org'].forEach((h) => expect(isProductionSite(h)).toBe(true));
+        ['glkb.org', 'www.glkb.org', 'GLKB.org', 'glkb.org.', 'www.glkb.org.'].forEach((h) => expect(isProductionSite(h)).toBe(true));
     });
 
     it('is nothing else: dev, local, previews', () => {
