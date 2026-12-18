@@ -79,7 +79,9 @@ export const posts = [citeArticle, literatureReviewArticle, investigateArticle, 
     const post = parseArticle(source);
     // Reuse the first body figure for cards everywhere (About and Read next).
     const firstImage = source.match(/!\[[^\]]*\]\(([^)]+)\)/)?.[1];
-    return { ...post, thumb: IMAGES[firstImage] };
+    // The share card (og:image) is a PNG made from that figure by scripts/blog-og-images.cjs:
+    // the figures are SVG, which link previews do not show (prod report 2026-12-15).
+    return { ...post, thumb: IMAGES[firstImage], ogImage: `/og/blog-${post.slug}.png` };
 });
 
 export const getPost = (slug) => posts.find((post) => post.slug === slug) || null;
