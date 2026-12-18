@@ -68,6 +68,12 @@ axios.interceptors.request.use(
       if (config.headers?.Authorization) {
         delete config.headers.Authorization;
       }
+      // A guest is known by the backend's signed `glkb_guest` cookie, and the API is another
+      // site (glkb.dcmb.med.umich.edu, called from glkb.org), so without credentials the browser
+      // neither stored nor sent it: every guest request minted a new guest with fresh credits,
+      // and only the per-IP ceiling held (prod report 2026-12-15). Browsers that block
+      // third-party cookies outright (Safari) still drop it.
+      config.withCredentials = true;
       return config;
     }
     
