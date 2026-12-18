@@ -864,11 +864,21 @@ export class LLMAgentService {
         }
     }
 
-    async rewind(historyId, invocationId) {
-        const payload = {
-            history_id: historyId,
-            invocation_id: invocationId,
-        };
+    /**
+     * Take a turn and everything after it off a conversation (`POST /rewind`). `target` is
+     * `{ messageId }` — the backend's preferred, stable address: the row id of either message
+     * of the turn — or `{ invocationId }` (legacy); a bare string is read as an invocation id.
+     */
+    async rewind(historyId, target) {
+        const { messageId = null, invocationId = null } = typeof target === 'string'
+            ? { invocationId: target }
+            : (target || {});
+        const payload = { history_id: historyId };
+        if (Number.isInteger(Number(messageId)) && Number(messageId) > 0) {
+            payload.message_id = Number(messageId);
+        } else {
+            payload.invocation_id = invocationId;
+        }
         const response = await axios.post('/api/v1/new-llm-agent/rewind', payload);
         return response.data;
     }

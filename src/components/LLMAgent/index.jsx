@@ -131,6 +131,7 @@ import { getCurrentUser } from '../../service/Auth';
 import { answerOptionsForTurn } from './answerOptions';
 import { createTurnRun, FOREIGN_RUN_POLL_LIMIT, RUN_MINE } from './turnRun';
 import { resubmitSearchOptions, turnOptionsOf } from './resubmitOptions';
+import { localTurnTarget, serverTurnTarget, turnQuestionIndex } from './rewindTarget';
 import {
   applyStreamCredits,
   fetchUsage,
@@ -6316,15 +6317,13 @@ function LLMAgent({ isRouteActive = true }) {
         if (content.trim() === '' || isLoading) return;
         const historyId = activeConversationIdRef.current;
         if (!historyId) return;
-        const invocationId = await ensureInvocationIdForIndex(index);
-        if (!invocationId) {
+        if (turnQuestionIndex(chatHistory, index) !== index) return;
+        const rewound = await rewindTurnOnServer(historyId, index);
+        if (rewound === 'unknown') {
             message.error('Unable to edit this message right now.');
             return;
         }
-
-        try {
-            await llmService.rewind(historyId, invocationId);
-        } catch (error) {
+        if (rewound === 'failed') {
             message.error('Unable to rewind conversation. Please try again.');
             return;
         }
@@ -6545,26 +6544,37 @@ function LLMAgent({ isRouteActive = true }) {
         handleSubmit(null, query, null, { forceNewConversation: true });
     };
 
-    const getInvocationIdForTurn = (messages, targetIndex) => {
-        if (!Array.isArray(messages)) return null;
-        const direct = messages[targetIndex]?.invocationId;
-        if (direct) return direct;
-        const prev = messages[targetIndex - 1];
-        return prev?.invocationId || null;
-    };
-
-    const ensureInvocationIdForIndex = async (targetIndex) => {
-        const existing = getInvocationIdForTurn(chatHistory, targetIndex);
-        if (existing) return existing;
-        const historyId = activeConversationIdRef.current;
-        if (!historyId) return null;
+    /* Take the turn whose question is at `questionIndex` — and every turn after it — off the
+       server's copy, before Regenerate or Edit asks it again (rewindTarget.js). Only that turn
+       is ever addressed: its own row id or invocation id, or, when the screen has neither (a
+       stopped or failed turn never got a `Saved` frame), the same turn found in the server's
+       copy by its place and its words. A stopped or failed turn IS on the server (the backend
+       saves the question when the run starts and answers it with the stopped note or the
+       error), so it is rewound like any other and the new answer does not land beside a stale
+       pair; a turn the server never saved has nothing to rewind. The screen is never replaced
+       by the server's list here: the caller slices its own copy at the same turn.
+       'ok' | 'unknown' (the turn could not be told apart; nothing was deleted) | 'failed'. */
+    const rewindTurnOnServer = async (historyId, questionIndex) => {
+        let target = localTurnTarget(chatHistory, questionIndex);
+        if (!target) {
+            let found;
+            try {
+                const detail = await fetchConversationDetail(historyId);
+                found = serverTurnTarget(detail?.messages || [], chatHistory, questionIndex);
+            } catch (error) {
+                logDev('[LLM] rewind: could not read the server copy', error);
+                return 'failed';
+            }
+            if (found.unsaved) return 'ok';
+            if (!found.messageId) return 'unknown';
+            target = { messageId: found.messageId };
+        }
         try {
-            const detail = await fetchConversationDetail(historyId);
-            const refreshed = detail?.messages || [];
-            setChatHistory(refreshed);
-            return getInvocationIdForTurn(refreshed, targetIndex);
+            await llmService.rewind(historyId, target);
+            return 'ok';
         } catch (error) {
-            return null;
+            logDev('[LLM] rewind failed', error);
+            return 'failed';
         }
     };
 
@@ -6578,15 +6588,12 @@ function LLMAgent({ isRouteActive = true }) {
         const userMessage = chatHistory[index - 1];
         if (!userMessage || userMessage.role !== 'user') return;
 
-        const invocationId = await ensureInvocationIdForIndex(index);
-        if (!invocationId) {
+        const rewound = await rewindTurnOnServer(historyId, index - 1);
+        if (rewound === 'unknown') {
             message.error('Unable to regenerate this response right now.');
             return;
         }
-
-        try {
-            await llmService.rewind(historyId, invocationId);
-        } catch (error) {
+        if (rewound === 'failed') {
             message.error('Unable to rewind conversation. Please try again.');
             return;
         }

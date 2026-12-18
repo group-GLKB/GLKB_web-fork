@@ -477,3 +477,21 @@ describe('the guest cookie', () => {
         expect(sentConfig().withCredentials).toBeUndefined();
     });
 });
+
+// prod report 2026-12-15: a stopped or failed turn has no invocation id; the backend's
+// preferred, stable address for a rewind is the message row.
+describe('rewind', () => {
+    it('sends a message id when it has one', async () => {
+        axios.post.mockResolvedValueOnce({ data: {} });
+        await new LLMAgentService().rewind(12, { messageId: 34 });
+        expect(axios.post).toHaveBeenCalledWith('/api/v1/new-llm-agent/rewind', { history_id: 12, message_id: 34 });
+    });
+
+    it('sends an invocation id otherwise, also as a bare string', async () => {
+        axios.post.mockResolvedValue({ data: {} });
+        await new LLMAgentService().rewind(12, { invocationId: 'inv-1' });
+        await new LLMAgentService().rewind(12, 'inv-2');
+        expect(axios.post.mock.calls[0][1]).toEqual({ history_id: 12, invocation_id: 'inv-1' });
+        expect(axios.post.mock.calls[1][1]).toEqual({ history_id: 12, invocation_id: 'inv-2' });
+    });
+});
