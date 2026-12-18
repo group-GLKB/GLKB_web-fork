@@ -236,6 +236,33 @@ const extensionTag = (name) => {
     return (ext && ext.length <= 5 ? ext : 'file').toUpperCase();
 };
 
+/* What a model reads of a question's documents: the backend keeps the first 400,000 characters of a
+   file at upload (`truncated`), and shares 400,000 characters among one message's documents, short
+   ones whole first (glkb-backend attachment_service `_share_budget`). The web was told of neither in
+   chat, and a reader learned only from the answer that two long files were read "only at the
+   beginning" (analytics list item 15, 2026-12-18). */
+export const MESSAGE_TEXT_BUDGET_CHARS = 400_000;
+
+/** The sentence a chat composer shows when part of its waiting documents will not be read; '' when all will be. */
+export const longFilesNote = (items) => {
+    const docs = (Array.isArray(items) ? items : [])
+        .filter((item) => item?.status === 'ready' && item.attachment
+            && (item.attachment.kind || item.kind) !== 'image');
+    const cut = docs.filter((item) => item.attachment.truncated);
+    if (cut.length === 1) {
+        return `${cut[0].name} is long: only its first part (about 400,000 characters) will be read.`;
+    }
+    if (cut.length > 1) {
+        return 'These files are long: only the first part of each (about 400,000 characters) will be read.';
+    }
+    const total = docs.reduce((sum, item) => sum + (Number(item.attachment.char_count) || 0), 0);
+    if (docs.length > 1 && total > MESSAGE_TEXT_BUDGET_CHARS) {
+        return 'These files are long together: only about 400,000 characters of them will be read, '
+            + 'the start of the longer ones.';
+    }
+    return '';
+};
+
 /**
  * The composer's waiting files in the design's form (GLKB Effort A): one compact chip each —
  * the extension as a tag, the name, and × — with the upload's progress along its foot and an
@@ -298,9 +325,9 @@ const DesignChips = ({ items, notice, blockedNote, onRemove }) => (
                 ))}
             </ul>
         )}
-        {(blockedNote || notice) && (
+        {(blockedNote || notice || longFilesNote(items)) && (
             <div className="attachment-chips-note" role="status">
-                {blockedNote || notice}
+                {blockedNote || notice || longFilesNote(items)}
             </div>
         )}
     </div>
