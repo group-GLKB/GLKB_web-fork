@@ -1512,11 +1512,17 @@ const MessageCard = React.memo(function MessageCard({
        takes the basic graph's place (components/AnswerGraph/AnswerGraphForMessage). Never where
        the reader turned the graph off for the turn, and never for a follow-up answered from the
        earlier investigation (it never asks for a graph to be built); when it cannot be had the
-       basic graph is drawn exactly as before, and an answer that had none gets none. */
+       basic graph is drawn exactly as before, and an answer that had none gets none.
+
+       A chat answer asks only when its turn asked for the graph (`answerOptions.graph === true`,
+       live from the Complete frame, replayed from the stored trace on reload). This read
+       `graph !== false`, but `answerOptionsOf` only ever records `true` — "off" is the key's
+       absence — so every High answer drew the graph with the toggle off (prod report
+       2026-12-15). */
     const answerEffort = messageEffort(message);
     const showAnswerGraphV2 = isAssistant && !isLoading && !answeredFromPrior
         && wantsAnswerGraphV2({ effort: answerEffort, isGuest, historyId: conversationId })
-        && (isInvestigateReport || message.answerOptions?.graph !== false);
+        && (isInvestigateReport || message.answerOptions?.graph === true);
     const showAnswerGraph = showBasicGraph || showAnswerGraphV2;
     const answerParts = showAnswerGraph ? splitAnswerForGraph(answerMarkdown) : [answerMarkdown];
     if (showAnswerGraph && answerParts.length === 1) answerParts.push('');
@@ -5912,7 +5918,12 @@ function LLMAgent({ isRouteActive = true }) {
                                 ...(investigateEnabled ? followupRouteFields(
                                     run.route,
                                     investigateDetailRef.current?.followupRoute,
-                                ) : {}),
+                                ) : {
+                                    // Whether this answer's turn asked for its graph, as the
+                                    // Complete frame would have said (the run echoes it).
+                                    answerOptions: answerOptionsOf(run.answer_options),
+                                    kgQueryList: Array.isArray(run.kg_query_list) ? run.kg_query_list : [],
+                                }),
                                 timestamp,
                                 thinkingSteps: thinkingStepsRef.current,
                                 thoughtDurationMs: Date.now() - requestStartedAt,

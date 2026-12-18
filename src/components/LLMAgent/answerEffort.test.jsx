@@ -159,8 +159,23 @@ describe('what the answer asks of its graph', () => {
     });
 
     it('a High answer with nothing for the basic graph asks for the answer graph only', () => {
-        render(card(assistant({ effort: 'high', references: [], answerOptions: {} })));
+        render(card(assistant({ effort: 'high', references: [], answerOptions: { graph: true } })));
         expect(lastGraph()).toMatchObject({ effort: 'high', basic: false });
+    });
+
+    // prod report 2026-12-15: "off" is the key's ABSENCE (`answerOptionsOf` never records
+    // false), and a High answer drew its graph with the Knowledge Graph toggle off.
+    it('a High answer whose turn did not ask for the graph draws none', () => {
+        render(card(assistant({ effort: 'high', answerOptions: {} })));
+        expect(screen.queryByTestId('answer-graph')).toBeNull();
+        mockGraphProps.length = 0;
+        render(card(assistant({ effort: 'high', answerOptions: undefined })));
+        expect(screen.queryByTestId('answer-graph')).toBeNull();
+    });
+
+    it('a High Investigate report still gets its graph without any answer options', () => {
+        render(card(assistant({ effort: 'max', investigateMode: true, answerOptions: {} })));
+        expect(lastGraph()).toMatchObject({ effort: 'max' });
     });
 });
 
