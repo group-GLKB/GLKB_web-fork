@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-import { loginWithGoogle, updateAvatar, verifyCode } from './Auth';
+import { loginWithGoogle, logout, updateAvatar, verifyCode } from './Auth';
 
 jest.mock('axios');
 
@@ -93,5 +93,42 @@ describe('signing in with an invite code', () => {
 
     expect(result.success).toBe(false);
     expect(localStorage.getItem('glkb_referral_code')).toBe('K3XA9QPM');
+  });
+});
+
+// Prod report 2026-12-15: after signing out, the next account on the same browser saw the
+// previous one's name and recent conversations.
+describe('logout', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    jest.clearAllMocks();
+  });
+
+  const seed = () => {
+    localStorage.setItem('access_token', 't');
+    localStorage.setItem('token_type', 'bearer');
+    localStorage.setItem('user', JSON.stringify({ id: 7 }));
+    localStorage.setItem('llmSessionIds', '{"h1":"s1"}');
+    localStorage.setItem('glkbRunsInFlight', '{"h1":{}}');
+    localStorage.setItem('glkb_investigate_conversations', '["h1"]');
+    localStorage.setItem('glkb_effort', 'high');
+    localStorage.setItem('glkb_service_tier', 'premium');
+    sessionStorage.setItem('account_display_name', 'Ada');
+    sessionStorage.setItem('llmConversations', '[{"id":"h1"}]');
+  };
+
+  it.each([
+    ['the server answers', () => axios.post.mockResolvedValue({ data: {} })],
+    ['the server call fails', () => axios.post.mockRejectedValue(new Error('offline'))],
+  ])('forgets the account, and keeps the browser\'s preferences, when %s', async (_, server) => {
+    seed();
+    server();
+    await logout();
+    ['access_token', 'token_type', 'user', 'llmSessionIds', 'glkbRunsInFlight', 'glkb_investigate_conversations']
+      .forEach((key) => expect(localStorage.getItem(key)).toBeNull());
+    expect(sessionStorage.length).toBe(0);
+    expect(localStorage.getItem('glkb_effort')).toBe('high');
+    expect(localStorage.getItem('glkb_service_tier')).toBe('premium');
   });
 });
