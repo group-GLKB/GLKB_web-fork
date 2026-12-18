@@ -54,6 +54,8 @@ import ScopeStep from './ScopeStep';
 import WritingStep from './WritingStep';
 import ReviewDocument from './ReviewDocument';
 import ExportDialog from './ExportDialog';
+import DuplicateDialog from './DuplicateDialog';
+import { findRecentReview, forgetReview, rememberPublicId, rememberReview } from './recentReviews';
 import { countWords, parseReview, renumberReview, replaceParagraph } from './reviewModel';
 
 const PENDING_RECHECK_MS = 15000;
@@ -78,7 +80,7 @@ export default function LiteratureReview() {
     const { publicId } = useParams();
     const location = useLocation();
     const navigate = useNavigate();
-    const { isAuthenticated, loading: authLoading, openLoginModal } = useAuth();
+    const { isAuthenticated, loading: authLoading, openLoginModal, user } = useAuth();
 
     const [topic, setTopic] = useState(location.state?.initialQuery || '');
     const [scope, setScope] = useState(() => ({ ...initialScope(), ...(location.state?.scope || {}) }));
@@ -95,6 +97,9 @@ export default function LiteratureReview() {
     const [records, setRecords] = useState({});
     const [error, setError] = useState('');
     const [savedQuestion, setSavedQuestion] = useState('');
+    // The same topic started again within minutes: asked first (recentReviews.js, analytics item 10).
+    const [duplicate, setDuplicate] = useState(null);
+    const recentAtRef = useRef(null);
     // The reader's own papers: uploaded here, or on the home bar and carried over (already uploaded).
     const papers = useAttachments({
         limits: REVIEW_PAPER_LIMITS,
@@ -246,6 +251,7 @@ export default function LiteratureReview() {
         // A review is charged (2026-10-13): the frame that ends it carries the balance; without a
         // usable figure the balance is read again.
         if (frame.credits && !applyStreamCredits(frame.credits)) fetchUsage({ isAuthenticated: true });
+        if (frame.public_id) rememberPublicId(recentAtRef.current, frame.public_id);
         if (frame.step === 'Started' && frame.public_id) {
             // The backend's first frame: the review already has its History entry. Take its
             // address now, not at the end — a reload mid-run (or a laptop waking up) then
@@ -274,6 +280,8 @@ export default function LiteratureReview() {
             navigate(`/literature-review/${frame.public_id}`, { replace: true });
         } else if (frame.step === 'Error') {
             run.finished = true;
+            // Stopped or failed: no review is being written, so starting it again asks nothing.
+            if (!run.approving) forgetReview(recentAtRef.current);
             setError(frame.error === 'stopped' ? stoppedNotice(frame.credits) : (frame.error || 'The review failed.'));
             // An approval the service refused ran nothing: the outline still waits.
             setStatus(run.approving && frame.status === 400 ? 'outline' : 'error');
@@ -291,6 +299,7 @@ export default function LiteratureReview() {
         abortRef.current = controller;
         runIdRef.current = null;
         ownPublicIdRef.current = null;
+        recentAtRef.current = rememberReview(question, user?.id);
         startedAtRef.current = Date.now();
         setElapsed(0);
         setError('');
@@ -322,13 +331,30 @@ export default function LiteratureReview() {
             }
         } catch (err) {
             if (err?.code === 'ERR_CANCELED' || err?.name === 'AbortError') return;
+            forgetReview(recentAtRef.current);      // nothing ran
             // Refused before anything ran — not enough credits names the price and a cheaper choice.
             const refusal = reviewRefusal(err);
             setError(refusal?.code ? refusalText(refusal)
                 : (refusal?.message || err?.message || 'The review could not start.'));
             setStatus('error');
         }
-    }, [topic, serviceTier, scope, sources, papers.readyAttachments, isAuthenticated, openLoginModal, onFrame]);
+    }, [topic, serviceTier, scope, sources, papers.readyAttachments, isAuthenticated, openLoginModal, onFrame, user]);
+
+    /* The start button: the same topic started again within minutes asks first, since each start is
+       charged and the earlier review is most likely still being written. */
+    const requestStart = useCallback(() => {
+        const question = topic.trim();
+        if (question.length < 3) return;
+        if (isAuthenticated) {
+            const recent = findRecentReview(question, user?.id);
+            if (recent) {
+                trackGtagEvent('literature_review_duplicate_asked', {});
+                setDuplicate(recent);
+                return;
+            }
+        }
+        start();
+    }, [topic, isAuthenticated, user, start]);
 
     /* Write the outline as the reader approved it: the same frames as the first run, into the same
        conversation. An approval the service finds does not fit (a 400: nothing ran) leaves the outline
@@ -522,7 +548,7 @@ export default function LiteratureReview() {
                     serviceTier={serviceTier}
                     onServiceTier={(tier) => { setServiceTier(tier); setTierPref(tier); }}
                     onResolveTier={setServiceTier}
-                    onStart={start}
+                    onStart={requestStart}
                     canStart={topic.trim().length >= 3 && !authLoading && !papers.isUploading && !papers.hasErrors}
                     error={formShown ? error : ''}
                     papers={papers}
@@ -530,6 +556,21 @@ export default function LiteratureReview() {
                     phone={isPhone}
                 />
             </div>
+
+            <DuplicateDialog
+                recent={duplicate}
+                onClose={() => setDuplicate(null)}
+                onOpen={(earlier) => {
+                    trackGtagEvent('literature_review_duplicate_open', {});
+                    setDuplicate(null);
+                    navigate(`/literature-review/${earlier}`);
+                }}
+                onStartAgain={() => {
+                    trackGtagEvent('literature_review_duplicate_start_again', {});
+                    setDuplicate(null);
+                    start();
+                }}
+            />
 
             {status === 'loading' && <LinearProgress sx={{ mx: 4, mt: 4 }} />}
 

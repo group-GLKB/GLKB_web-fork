@@ -961,6 +961,9 @@
 .lr-export-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 22px 20px; }
 .lr-export-foot .lr-btn-secondary, .lr-export-foot .lr-btn-primary { padding: 10px 16px; font-size: 14px; }
 .lr-export-foot .lr-export-go { min-width: 150px; padding: 10px 18px; }
+/* "You just asked for this review" (DuplicateDialog): the export dialog's frame, a sentence for a body. */
+.MuiDialog-paper.lr-export.lr-duplicate { width: min(480px, calc(100% - 48px)); }
+.lr-duplicate-body { margin: 0; padding: 8px 22px 0; font-size: 14px; line-height: 21px; color: #46566C; }
 
 /* The finished review: the toolbar over a selection, and the panel under its paragraph (the design's
    paragraph actions, on the text the reader selected). */

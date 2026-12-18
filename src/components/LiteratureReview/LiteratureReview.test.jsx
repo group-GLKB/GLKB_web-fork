@@ -150,6 +150,69 @@ it('says a stopped review was refunded', async () => {
     expect(screen.getByText('The review was stopped. Your 20 credits were refunded.')).toBeInTheDocument();
 });
 
+// Analytics item 10 (2026-12-18): one reader started the same review three times in two minutes.
+describe('starting the same topic again within minutes', () => {
+    const startedAs = (publicId) => streamReview.mockImplementation(async (_req, onFrame) => {
+        onFrame({ step: 'Started', history_id: 9, public_id: publicId, pipeline: 'literature_review' });
+    });
+
+    it('asks first, and starts nothing until the reader says so', async () => {
+        startedAs('p5');
+        render(<LiteratureReview />);
+        await startReview('Osimertinib resistance');
+        expect(streamReview).toHaveBeenCalledTimes(1);
+        await startReview('osimertinib  RESISTANCE');
+        const dialog = await screen.findByRole('dialog', { name: 'You just asked for this review' });
+        expect(within(dialog).getByText(/started a review of the same topic less than a minute ago/)).toBeInTheDocument();
+        expect(streamReview).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Start another' }));
+        await waitFor(() => expect(streamReview).toHaveBeenCalledTimes(2));
+    });
+
+    it('opens the earlier review instead', async () => {
+        startedAs('p5');
+        render(<LiteratureReview />);
+        await startReview('Osimertinib resistance');
+        await startReview('Osimertinib resistance');
+        const dialog = await screen.findByRole('dialog', { name: 'You just asked for this review' });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Open the earlier review' }));
+        expect(mockNavigate).toHaveBeenLastCalledWith('/literature-review/p5');
+        expect(streamReview).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask after the earlier one was stopped or refused', async () => {
+        streamReview.mockImplementation(async (_req, onFrame) => {
+            onFrame({ step: 'Started', history_id: 9, public_id: 'p6', pipeline: 'literature_review' });
+            onFrame({ step: 'Error', error: 'stopped', stopped: true, credits: { refunded: 20, remaining: 200 } });
+        });
+        render(<LiteratureReview />);
+        await startReview('Osimertinib resistance');
+        await startReview('Osimertinib resistance');
+        expect(screen.queryByRole('dialog', { name: 'You just asked for this review' })).toBeNull();
+        expect(streamReview).toHaveBeenCalledTimes(2);
+
+        streamReview.mockImplementation(async () => {
+            const err = new Error('refused');
+            err.response = { status: 429, data: { detail: { code: 'INSUFFICIENT_CREDITS', required: 20, remaining: 3 } } };
+            throw err;
+        });
+        await startReview('Gut microbiome and depression');
+        await startReview('Gut microbiome and depression');
+        expect(screen.queryByRole('dialog', { name: 'You just asked for this review' })).toBeNull();
+        expect(streamReview).toHaveBeenCalledTimes(4);
+    });
+
+    it('does not ask for a different topic', async () => {
+        startedAs('p5');
+        render(<LiteratureReview />);
+        await startReview('Osimertinib resistance');
+        await startReview('Gut microbiome and depression');
+        expect(screen.queryByRole('dialog', { name: 'You just asked for this review' })).toBeNull();
+        expect(streamReview).toHaveBeenCalledTimes(2);
+    });
+});
+
 describe('stoppedNotice', () => {
     it('names the refund when there was one', () => {
         expect(stoppedNotice({ refunded: 20, remaining: 180 })).toBe('The review was stopped. Your 20 credits were refunded.');
