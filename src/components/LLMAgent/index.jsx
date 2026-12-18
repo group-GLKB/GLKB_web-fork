@@ -129,6 +129,7 @@ import {
 import { followupRouteFields, routedPresentation } from '../../service/followupRoute';
 import { getCurrentUser } from '../../service/Auth';
 import { answerOptionsForTurn } from './answerOptions';
+import { createTurnRun, FOREIGN_RUN_POLL_LIMIT, RUN_MINE } from './turnRun';
 import {
   applyStreamCredits,
   fetchUsage,
@@ -4724,6 +4725,15 @@ function LLMAgent({ isRouteActive = true }) {
            restarted run would be researching the question without the file that shaped it. */
         if (turnAttachments.length) lastSearchOptionsRef.current.attachments = turnAttachments;
         const turnAnswerOptions = answerOptionsForTurn(requestSearchOptions, baseHistory, investigateEnabled);
+        /* The run THIS turn starts, and the only one its recovery may take an answer from
+           (turnRun.js). `runIdRef` still names the previous turn's run until the new one's
+           `Started` frame — it was never cleared on an ordinary follow-up — so a stream that
+           died before then recovered the PREVIOUS run, finished, and showed its answer under the
+           new question; Stop cancelled that finished run instead of this one; and the reload
+           snapshot filed this turn under the old run's id (prod report 2026-12-15). Cleared
+           here, at the point where the turn is certain to start. */
+        const turnRun = createTurnRun({ precedingRunIds: [runIdRef.current] });
+        runIdRef.current = null;
 
         // Create new user message
         const newMessage = {
@@ -5108,6 +5118,7 @@ function LLMAgent({ isRouteActive = true }) {
                 logDev('[LLM] update', update);
                 switch (update.type) {
                     case 'started':
+                        turnRun.started(update.runId);
                         if (!isActiveStream) {
                             if (runConversationId) {
                                 setActiveRun({
@@ -5780,11 +5791,13 @@ function LLMAgent({ isRouteActive = true }) {
             console.error('Error in chat:', error);
             // Refused before the stream opened: there is no run to recover (see the 'error' case).
             const refusal = error?.refusal || null;
-            // Deep Research disconnect recovery: poll GET /run/{run_id}
-            if (!refusal && investigateEnabled && runIdRef.current && activeStreamIdRef.current === streamId) {
+            // Deep Research disconnect recovery: poll GET /run/{run_id} — THIS turn's run, by the
+            // id its own `Started` frame named (never the ref, which may be the previous turn's).
+            if (!refusal && investigateEnabled && turnRun.runId && activeStreamIdRef.current === streamId) {
                 try {
-                    const run = await llmService.getRun({ runId: runIdRef.current });
-                    if (run && (run.status === 'complete' || run.response)) {
+                    const run = await llmService.getRun({ runId: turnRun.runId });
+                    if (run && turnRun.claim(run) === RUN_MINE
+                        && (run.status === 'complete' || run.response)) {
                         announceInvestigateComplete();
                         applyPendingClarification(null);
                         setIsProcessing(false);
@@ -5872,6 +5885,13 @@ function LLMAgent({ isRouteActive = true }) {
             );
             if (!refusal && pollSessionId
                 && (activeStreamIdRef.current === streamId || canRecoverDetached())) {
+                /* The session is the conversation's, so until this turn's run registers the
+                   server answers with the previous turn's — finished, with the previous answer
+                   in it. Only a run `turnRun` can show is this turn's is read; one that never
+                   shows up is a turn that is lost, not someone else's answer. (A run with no
+                   id — a clarify round the backend kept after the agent lost it — is polled as
+                   before.) */
+                let foreignPolls = 0;
                 for (let attempt = 0; attempt < 100; attempt += 1) {
                     if (activeStreamIdRef.current !== streamId && !canRecoverDetached()) {
                         outcome = 'released';
@@ -5888,6 +5908,13 @@ function LLMAgent({ isRouteActive = true }) {
                     if (activeStreamIdRef.current !== streamId && !canRecoverDetached()) {
                         outcome = 'released';
                         break;
+                    }
+                    if (run && !missing && run.run_id && turnRun.claim(run) !== RUN_MINE) {
+                        foreignPolls += 1;
+                        if (foreignPolls >= FOREIGN_RUN_POLL_LIMIT) { outcome = 'lost'; break; }
+                        // eslint-disable-next-line no-await-in-loop
+                        await new Promise((resolve) => setTimeout(resolve, RESUME_POLL_MS));
+                        continue;
                     }
                     // The stream is gone but the run is not: keep the panel moving with what
                     // the server says, instead of freezing it on the last frame that arrived.
@@ -7487,10 +7514,15 @@ function LLMAgent({ isRouteActive = true }) {
                 writeConversationMessages(conversationId, history);
             };
 
+            // This follow-up's own run, the only one its recovery may read (turnRun.js).
+            const turnRun = createTurnRun();
             try {
                 await llmService.chat(entry.text, new AbortController(), (update) => {
                     trackQuerySubmitSuccess(update);
                     switch (update.type) {
+                        case 'started':
+                            turnRun.started(update.runId);
+                            break;
                         case 'step':
                             if (update.step === 'Error') {
                                 settleWith({
@@ -7601,6 +7633,9 @@ function LLMAgent({ isRouteActive = true }) {
                    nothing: the exchange stays visibly unfinished and opening the conversation
                    resumes it through the ordinary reattach path. */
                 let outcome = 'unknown';
+                // Until this follow-up's run registers, the session answers with the previous
+                // turn's — whose answer is not this question's (see handleSubmit).
+                let foreignPolls = 0;
                 for (let attempt = 0; attempt < 100 && !settled; attempt += 1) {
                     let run = null;
                     let missing = false;
@@ -7609,13 +7644,22 @@ function LLMAgent({ isRouteActive = true }) {
                     } catch (pollError) {
                         missing = pollError?.response?.status === 404;
                     }
+                    if (run && !missing && run.run_id && turnRun.claim(run) !== RUN_MINE) {
+                        foreignPolls += 1;
+                        if (foreignPolls >= FOREIGN_RUN_POLL_LIMIT) { outcome = 'lost'; break; }
+                        await new Promise((resolve) => setTimeout(resolve, RESUME_POLL_MS));
+                        continue;
+                    }
                     if (run && (run.status === 'complete' || run.response)) {
                         succeeded = true;
                         settleWith({
                             role: 'assistant',
                             content: run.response || '',
                             references: parseReferences(run.references),
-                            ...(investigateEnabled ? followupRouteFields(run.route) : {}),
+                            ...(investigateEnabled ? followupRouteFields(run.route) : {
+                                answerOptions: answerOptionsOf(run.answer_options),
+                                kgQueryList: Array.isArray(run.kg_query_list) ? run.kg_query_list : [],
+                            }),
                             timestamp,
                             thinkingSteps: [...localThinkingSteps],
                             thoughtDurationMs: Date.now() - requestStartedAt,
