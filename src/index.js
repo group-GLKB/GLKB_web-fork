@@ -1,5 +1,6 @@
 import './index.css';
 import './utils/axiosConfig'; // Import axios interceptor configuration
+import { initSentry } from './utils/sentry';
 
 import React, { Suspense, useEffect, useState } from 'react';
 
@@ -294,6 +295,8 @@ function ShowWhenRendered({ children }) {
     }, []);
     return children;
 }
+
+initSentry();
 
 const rootElement = document.getElementById('root');
 rootElement.removeAttribute('data-public-html');

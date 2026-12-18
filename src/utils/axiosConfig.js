@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const Sentry = window.Sentry;
+import { captureException } from './sentry';
 
 const GUEST_ALLOWED_ENDPOINT_PREFIXES = [
   '/api/v1/tier/guest-me',
@@ -94,8 +94,8 @@ axios.interceptors.response.use(
     return response;
   },
   (error) => {
-    if ((error.response?.status >= 500) && Sentry) {
-      Sentry.captureException(error, {
+    if (error.response?.status >= 500) {
+      captureException(error, {
         tags: {
           type: 'api',
         },
