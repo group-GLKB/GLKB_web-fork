@@ -54,6 +54,7 @@ import { GUEST_GRAPH_VIEWER_REASON } from '../../utils/refusals';
 import Graph from '../Graph';
 import { nodeStyle } from '../Graph/nodeStyle';
 import Information from '../Information';
+import { GRAPH_VIEWER_ENABLED } from '../../config/features';
 import SearchBarKnowledge from './SearchBarKnowledge';
 import exampleTerms from './SearchBarKnowledge/example.json';
 
@@ -1006,14 +1007,16 @@ const ResultPage = () => {
                 <meta property="og:title" content="Search - Genomic Literature Knowledge Base | AI-Powered Genomics Search" />
             </Helmet>
             <div className="result-container" ref={containerRef}>
-                <MuiButton
-                    onClick={() => (isAuthenticated
-                        ? navigate('/graph-viewer')
-                        : openLoginModal(GUEST_GRAPH_VIEWER_REASON))}
-                    sx={{ alignSelf: 'flex-end' }}
-                >
-                    Open new Graph Viewer
-                </MuiButton>
+                {GRAPH_VIEWER_ENABLED && (
+                    <MuiButton
+                        onClick={() => (isAuthenticated
+                            ? navigate('/graph-viewer')
+                            : openLoginModal(GUEST_GRAPH_VIEWER_REASON))}
+                        sx={{ alignSelf: 'flex-end' }}
+                    >
+                        Open new Graph Viewer
+                    </MuiButton>
+                )}
                 <Joyride
                     steps={steps}
                     run={runTour}

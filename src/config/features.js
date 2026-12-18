@@ -185,3 +185,14 @@ export const OAUTH_CONNECT_ENABLED = !isProductionSite();
  *   true                  on everywhere, once the production backend has POST /api/v1/suggestions
  */
 export const SUGGESTIONS_ENABLED = !isProductionSite();
+
+/**
+ * Whether the search page offers "Open new Graph Viewer" and `/graph-viewer` exists
+ * (components/GraphViewer, service/GraphViewer.js).
+ *
+ * The viewer reads a separate lab service, and the address it fell back to
+ * (jieliulab3 `/gkb0708/api/graph`) answers 404 — the whole `/gkb0708/` path is gone — so every
+ * query failed (prod report 2026-12-15). It is on only when a build names a live service in
+ * REACT_APP_GRAPH_VIEWER_API_URL; off, the button is hidden and the route goes home.
+ */
+export const GRAPH_VIEWER_ENABLED = Boolean((process.env.REACT_APP_GRAPH_VIEWER_API_URL || '').trim());

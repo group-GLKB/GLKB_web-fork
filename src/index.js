@@ -29,7 +29,7 @@ import {
   hasSeenAbout,
   shouldEnterChat,
 } from './config/entryRoutes';
-import { LITERATURE_REVIEW_ENABLED, OAUTH_CONNECT_ENABLED, SHOW_API_DOCS } from './config/features';
+import { GRAPH_VIEWER_ENABLED, LITERATURE_REVIEW_ENABLED, OAUTH_CONNECT_ENABLED, SHOW_API_DOCS } from './config/features';
 import { canonicalUrlFor, isIndexablePath, normalizeSeoPath } from './config/publicSeo';
 
 /* Everything past the landing page and the chat is fetched when it is asked for.
@@ -212,7 +212,7 @@ function AppWithRoutes() {
                 />
                 <Route element={<AppLayout />}>
                     <Route path='/search' element={<ResultPage />} />
-                    <Route path='/graph-viewer' element={<GraphViewer />} />
+                    <Route path='/graph-viewer' element={GRAPH_VIEWER_ENABLED ? <GraphViewer /> : <Navigate to="/" replace />} />
                     <Route path='/demo/answer-graph' element={<AnswerGraphDemo />} />
                     <Route path="/" element={<RootRoute />} />
                     <Route path={CHAT_HOME_PATH} element={<HomePage />} />

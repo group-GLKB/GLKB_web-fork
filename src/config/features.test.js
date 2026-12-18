@@ -33,3 +33,24 @@ describe('API docs (rewritten against the real API, 2026-12-16)', () => {
     });
 });
 
+
+describe('GRAPH_VIEWER_ENABLED', () => {
+    const load = (url) => {
+        jest.resetModules();
+        const saved = process.env.REACT_APP_GRAPH_VIEWER_API_URL;
+        if (url === undefined) delete process.env.REACT_APP_GRAPH_VIEWER_API_URL;
+        else process.env.REACT_APP_GRAPH_VIEWER_API_URL = url;
+        // eslint-disable-next-line global-require
+        const { GRAPH_VIEWER_ENABLED } = require('./features');
+        if (saved === undefined) delete process.env.REACT_APP_GRAPH_VIEWER_API_URL;
+        else process.env.REACT_APP_GRAPH_VIEWER_API_URL = saved;
+        return GRAPH_VIEWER_ENABLED;
+    };
+
+    // Prod report 2026-12-15: the fallback service answers 404, so every query failed.
+    it('is off unless a build names a live service', () => {
+        expect(load(undefined)).toBe(false);
+        expect(load('  ')).toBe(false);
+        expect(load('https://viewer.example/api/graph')).toBe(true);
+    });
+});
