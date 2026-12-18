@@ -367,6 +367,113 @@ describe('the upload', () => {
     });
 });
 
+// Analytics list item 14 (2026-12-18): a paper screenshot with a transparent background reached the
+// model as "a black bar". A picture with see-through pixels now goes up on white.
+describe('a picture with a transparent background', () => {
+    let calls;
+    let alpha;
+    let blobSizes;
+    const realCreate = global.createImageBitmap;
+
+    const stubCanvas = ({ width = 800, height = 600 } = {}) => {
+        calls = [];
+        global.createImageBitmap = jest.fn(async () => ({ width, height, close: jest.fn() }));
+        jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function getContext() {
+            const canvas = this;
+            return {
+                set fillStyle(value) { calls.push(['fillStyle', value]); },
+                fillRect: (...args) => calls.push(['fillRect', ...args]),
+                drawImage: () => calls.push(['drawImage', canvas.width, canvas.height]),
+                getImageData: (x, y, w, h) => {
+                    if (alpha === 'blocked') throw new Error('SecurityError');
+                    const data = new Uint8ClampedArray(w * h * 4).fill(255);
+                    if (alpha < 255) data[3] = alpha;   // one see-through pixel is enough
+                    return { data };
+                },
+            };
+        });
+        jest.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function toBlob(callback, type) {
+            calls.push(['toBlob', type]);
+            const size = (blobSizes && blobSizes[type]) || 500;
+            const blob = new Blob(['x'], { type });
+            Object.defineProperty(blob, 'size', { value: size });
+            callback(blob);
+        });
+    };
+
+    beforeEach(() => { alpha = 255; blobSizes = null; });
+    afterEach(() => {
+        jest.restoreAllMocks();
+        global.createImageBitmap = realCreate;
+    });
+
+    it('leaves an opaque picture of ordinary size alone', async () => {
+        stubCanvas();
+        const image = png(1000);
+        await expect(resizeImageIfNeeded(image)).resolves.toBe(image);
+        expect(calls.filter(([c]) => c === 'toBlob')).toEqual([]);
+    });
+
+    it('puts a transparent PNG on white and keeps it a PNG, even when the copy is larger', async () => {
+        stubCanvas();
+        alpha = 0;
+        blobSizes = { 'image/png': 5000 };
+        const out = await resizeImageIfNeeded(png(1000));
+        expect(out).not.toBeNull();
+        expect(out.name).toBe('fig.png');
+        expect(out.type).toBe('image/png');
+        const draw = calls.filter(([c]) => ['fillStyle', 'fillRect', 'drawImage'].includes(c));
+        // Sampled once for alpha, then: white, filled, drawn over it at full size.
+        expect(draw.slice(-3)).toEqual([['fillStyle', '#ffffff'], ['fillRect', 0, 0, 800, 600], ['drawImage', 800, 600]]);
+    });
+
+    it('turns a transparent WebP into a JPEG on white', async () => {
+        stubCanvas();
+        alpha = 10;
+        const out = await resizeImageIfNeeded(file('shot.webp', 'image/webp', 1000));
+        expect(out.name).toBe('shot.jpg');
+        expect(out.type).toBe('image/jpeg');
+        expect(calls).toContainEqual(['fillStyle', '#ffffff']);
+    });
+
+    it('sends a flattened PNG as JPEG when the PNG would be over the size limit', async () => {
+        stubCanvas();
+        alpha = 0;
+        blobSizes = { 'image/png': MAX_IMAGE_BYTES + 1, 'image/jpeg': 900_000 };
+        const out = await resizeImageIfNeeded(png(1000));
+        expect(out.type).toBe('image/jpeg');
+        expect(out.name).toBe('fig.jpg');
+    });
+
+    it('never looks for alpha in a JPEG', async () => {
+        stubCanvas();
+        alpha = 0;
+        const image = file('photo.jpg', 'image/jpeg', 1000);
+        await expect(resizeImageIfNeeded(image)).resolves.toBe(image);
+        expect(calls).toEqual([]);
+    });
+
+    it('resizes a large opaque picture on white, and keeps the original when the copy is not smaller', async () => {
+        stubCanvas({ width: 4096, height: 1024 });
+        blobSizes = { 'image/png': 400 };
+        const out = await resizeImageIfNeeded(png(1000));
+        expect(out.name).toBe('fig.png');
+        expect(calls).toContainEqual(['fillRect', 0, 0, 2048, 512]);
+
+        stubCanvas({ width: 4096, height: 1024 });
+        blobSizes = { 'image/png': 5000 };
+        const image = png(1000);
+        await expect(resizeImageIfNeeded(image)).resolves.toBe(image);
+    });
+
+    it('uploads the original when the browser will not let the page read a canvas', async () => {
+        stubCanvas();
+        alpha = 'blocked';
+        const image = png(1000);
+        await expect(resizeImageIfNeeded(image)).resolves.toBe(image);
+    });
+});
+
 describe('shape', () => {
     it('keeps what the app needs from a history row', () => {
         expect(normalizeAttachment({
