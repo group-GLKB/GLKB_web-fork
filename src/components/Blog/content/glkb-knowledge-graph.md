@@ -2,7 +2,7 @@
 slug: glkb-knowledge-graph
 kicker: GLKB · KDD '26 paper article
 date: Aug 11, 2026
-cta: [Try GLKB →](/)
+cta: [Try GLKB →](/chat)
 readNext: investigate-auditable-research
 toc:
   - [At a Glance](#at-a-glance)

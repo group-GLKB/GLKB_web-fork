@@ -928,6 +928,9 @@ const LlmSearchBar = React.forwardRef((props, ref) => {
                         e.preventDefault();
                         return;
                     }
+                    // An IME's Enter picks a candidate (Chinese, Japanese, ...); it must not send.
+                    // keyCode 229 is how Safari marks that Enter.
+                    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
                     if (e.key === 'Enter' && !e.shiftKey) {
                         // Enter never adds a line; it sends only what the arrow would send.
                         e.preventDefault();

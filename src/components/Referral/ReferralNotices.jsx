@@ -87,7 +87,7 @@ const ReferralNotices = () => {
                 <div className="referral-banner" role="region" aria-label="Invitation">
                     <p className="referral-banner-text">
                         A friend invited you to GLKB. Sign up and get
-                        {' '}<strong>{credits(offer.inviteeCredits)}bonus credits</strong>.
+                        {' '}<strong>{credits(offer.inviteeCredits)}bonus credits</strong> with your first question.
                     </p>
                     <div className="referral-banner-actions">
                         <button
@@ -113,7 +113,9 @@ const ReferralNotices = () => {
             ) : null}
             {referralWelcome ? (
                 <div className="referral-welcome" role="status">
-                    Welcome to GLKB! You got {credits(referralWelcome.credits)}bonus credits.
+                    {referralWelcome.pending
+                        ? <>Welcome to GLKB! You&apos;ll get {credits(referralWelcome.credits)}bonus credits once your first question is answered.</>
+                        : <>Welcome to GLKB! You got {credits(referralWelcome.credits)}bonus credits.</>}
                 </div>
             ) : null}
         </>

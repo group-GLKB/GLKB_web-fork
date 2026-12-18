@@ -77,7 +77,7 @@ export const AuthProvider = ({ children }) => {
   // Only a payout is announced; every other outcome of a sent code is silent by design
   // (service/referrals.js, parseReferralResult).
   const noteReferral = (referral) => {
-    if (referral?.applied) setReferralWelcome({ credits: referral.credits });
+    if (referral?.applied) setReferralWelcome({ credits: referral.credits, pending: referral.pending === true });
   };
 
   // Verify code and login (new email auth)

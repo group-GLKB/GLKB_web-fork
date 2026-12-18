@@ -89,7 +89,7 @@ it('shows the link, the rule with the server’s figures, and the progress', asy
     fireEvent.click(await screen.findByRole('button', { name: 'Invite friends' }));
 
     expect(screen.getByText(`${window.location.origin}/?ref=K3XA9QPM`)).toBeInTheDocument();
-    expect(screen.getByText(/Friends who sign up with your link get 200 credits\. You get 200 credits after each one asks their first question\. Up to 3 friends\./)).toBeInTheDocument();
+    expect(screen.getByText(/Friends who sign up with your link get 200 credits, and you get 200, when each one asks their first question\. Up to 3 friends\./)).toBeInTheDocument();
     expect(screen.getByText('1 / 3')).toBeInTheDocument();
     expect(screen.getByText('1 yet to ask their first question')).toBeInTheDocument();
     expect(screen.getByText('2 left')).toBeInTheDocument();

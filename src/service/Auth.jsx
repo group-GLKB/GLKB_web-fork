@@ -63,25 +63,46 @@ export const login = async (username, password) => {
   }
 };
 
+// What this browser holds for the signed-in account, beyond its token. Signing out used to
+// remove only the token and `user`, so the next person to sign in on the same browser saw the
+// previous one's name, avatar and recent conversations until a fetch replaced them, and could
+// resume their runs in flight (prod report 2026-12-15).
+//
+// sessionStorage holds only this tab's state of the account (conversation list and history,
+// display name and avatar, run snapshots, bookmark and graph caches): all of it goes.
+// localStorage also holds the browser's own preferences (effort, tier, sidebar, dismissed
+// notices, a pending invite code), which stay; only the account's entries are removed.
+export const ACCOUNT_LOCAL_STORAGE_KEYS = [
+  'access_token',
+  'token_type',
+  'user',
+  'llmSessionIds',                      // service/runRecovery.js: conversation -> agent session
+  'glkbRunsInFlight',                   // service/runRecovery.js: runs to resume
+  'glkb_submitted_conversation_modes',  // components/LLMAgent/conversationMode.js
+  'glkb_investigate_conversations',     // utils/investigateConversations.js
+];
+
+export const clearAccountState = () => {
+  ACCOUNT_LOCAL_STORAGE_KEYS.forEach((key) => {
+    try { localStorage.removeItem(key); } catch { /* storage unavailable */ }
+  });
+  try { sessionStorage.clear(); } catch { /* storage unavailable */ }
+};
+
 // Logout user
 export const logout = async () => {
   try {
     await axios.post(`${API_BASE_URL}/logout`);
 
-    // Clear stored token and user data
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('token_type');
-    localStorage.removeItem('user');
+    clearAccountState();
 
     return {
       success: true,
       message: 'Logged out successfully'
     };
   } catch (error) {
-    // Even if API call fails, clear local storage
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('token_type');
-    localStorage.removeItem('user');
+    // Even if API call fails, clear what the browser holds for the account
+    clearAccountState();
 
     return {
       success: true,
