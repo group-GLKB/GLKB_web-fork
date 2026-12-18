@@ -108,6 +108,18 @@ it('ignores the link when signed in: nothing kept, nothing checked, address unto
     expect(currentLocation.search).toBe('?ref=K3XA9QPM');
 });
 
+// Since 2026-12-17 the bonus is paid at the first answered question (prod report 2026-12-15:
+// codes were farmed with new accounts); the sign-in says it is coming.
+it('welcomes a sign-in whose bonus is promised, saying when it comes', async () => {
+    mockAuth.isAuthenticated = true;
+    mockAuth.referralWelcome = { credits: 200, pending: true };
+    renderAt('/chat');
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+        "Welcome to GLKB! You'll get 200 bonus credits once your first question is answered.",
+    );
+});
+
 it('welcomes a sign-in that paid out and refreshes the balance', async () => {
     mockAuth.isAuthenticated = true;
     mockAuth.referralWelcome = { credits: 200 };

@@ -101,3 +101,12 @@ describe('blog post content', () => {
         ]);
     });
 });
+
+// Prod report 2026-12-15: og:image was the post's first figure, an SVG, which link previews do
+// not show. Each post's share card is a PNG in public/og (scripts/blog-og-images.cjs).
+it('gives every post a PNG share card that exists', () => {
+    posts.forEach((post) => {
+        expect(post.ogImage).toBe(`/og/blog-${post.slug}.png`);
+        expect(fs.existsSync(path.join(__dirname, '../../../public', post.ogImage))).toBe(true);
+    });
+});

@@ -105,7 +105,8 @@ describe('the live run', () => {
         // Every answer rebuilt from a run record: the record's route, else the frame's.
         expect(source.match(/followupRouteFields\(\s*run\.route,\s*investigateDetailRef\.current\?\.followupRoute,\s*\)/g))
             .toHaveLength(4);
-        expect(source).toContain('...(investigateEnabled ? followupRouteFields(run.route) : {}),');
+        // (A chat answer recovered in the background takes its answer options there instead.)
+        expect(source).toContain('...(investigateEnabled ? followupRouteFields(run.route) : {');
     });
 
     it('notices a stored copy that differs only by its route', () => {

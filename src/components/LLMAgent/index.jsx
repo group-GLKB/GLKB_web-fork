@@ -129,6 +129,9 @@ import {
 import { followupRouteFields, routedPresentation } from '../../service/followupRoute';
 import { getCurrentUser } from '../../service/Auth';
 import { answerOptionsForTurn } from './answerOptions';
+import { createTurnRun, FOREIGN_RUN_POLL_LIMIT, RUN_MINE } from './turnRun';
+import { resubmitSearchOptions, turnOptionsOf } from './resubmitOptions';
+import { localTurnTarget, serverTurnTarget, turnQuestionIndex } from './rewindTarget';
 import {
   applyStreamCredits,
   fetchUsage,
@@ -452,6 +455,11 @@ const STEP_LABELS = stepLabels || {};
 // the cap is generous on purpose: giving up early is the expensive mistake here — it turns an
 // answer that is still coming into a message that says it is gone.
 const RESUME_POLL_MS = 3000;
+/* A Stop pressed before the run's `Started` frame waits this long for it (handleStopStreaming),
+   then lets go of the socket and tries to cancel the run by its session this many times. */
+const STOP_BEFORE_START_GRACE_MS = 8000;
+const STOP_BEFORE_START_RETRIES = 5;
+const STOP_BEFORE_START_RETRY_MS = 2000;
 const RESUME_MAX_POLLS = 300;      // 15 minutes
 const RESUME_LOST_MESSAGE =
     'This answer could not be recovered after the page was reloaded. Please ask again.';
@@ -1512,11 +1520,17 @@ const MessageCard = React.memo(function MessageCard({
        takes the basic graph's place (components/AnswerGraph/AnswerGraphForMessage). Never where
        the reader turned the graph off for the turn, and never for a follow-up answered from the
        earlier investigation (it never asks for a graph to be built); when it cannot be had the
-       basic graph is drawn exactly as before, and an answer that had none gets none. */
+       basic graph is drawn exactly as before, and an answer that had none gets none.
+
+       A chat answer asks only when its turn asked for the graph (`answerOptions.graph === true`,
+       live from the Complete frame, replayed from the stored trace on reload). This read
+       `graph !== false`, but `answerOptionsOf` only ever records `true` — "off" is the key's
+       absence — so every High answer drew the graph with the toggle off (prod report
+       2026-12-15). */
     const answerEffort = messageEffort(message);
     const showAnswerGraphV2 = isAssistant && !isLoading && !answeredFromPrior
         && wantsAnswerGraphV2({ effort: answerEffort, isGuest, historyId: conversationId })
-        && (isInvestigateReport || message.answerOptions?.graph !== false);
+        && (isInvestigateReport || message.answerOptions?.graph === true);
     const showAnswerGraph = showBasicGraph || showAnswerGraphV2;
     const answerParts = showAnswerGraph ? splitAnswerForGraph(answerMarkdown) : [answerMarkdown];
     if (showAnswerGraph && answerParts.length === 1) answerParts.push('');
@@ -2383,6 +2397,9 @@ function LLMAgent({ isRouteActive = true }) {
      */
     const stoppedResumeKeyRef = useRef(null);
     const stopRequestedStreamRef = useRef(null);
+    /* The view's turn's own run record (turnRun.js), for a Stop pressed before its run has a
+       name: the fallback below may only cancel a run that record can show is this turn's. */
+    const activeTurnRunRef = useRef(null);
     /* Each submitted run's settlement, by stream id: resolved when its `finally` has run — its
        registry mark down, its view flags reset. A clarify retry waits on it before starting
        over in the same conversation (see `submitClarification`). */
@@ -4718,6 +4735,16 @@ function LLMAgent({ isRouteActive = true }) {
            restarted run would be researching the question without the file that shaped it. */
         if (turnAttachments.length) lastSearchOptionsRef.current.attachments = turnAttachments;
         const turnAnswerOptions = answerOptionsForTurn(requestSearchOptions, baseHistory, investigateEnabled);
+        /* The run THIS turn starts, and the only one its recovery may take an answer from
+           (turnRun.js). `runIdRef` still names the previous turn's run until the new one's
+           `Started` frame — it was never cleared on an ordinary follow-up — so a stream that
+           died before then recovered the PREVIOUS run, finished, and showed its answer under the
+           new question; Stop cancelled that finished run instead of this one; and the reload
+           snapshot filed this turn under the old run's id (prod report 2026-12-15). Cleared
+           here, at the point where the turn is certain to start. */
+        const turnRun = createTurnRun({ precedingRunIds: [runIdRef.current] });
+        runIdRef.current = null;
+        activeTurnRunRef.current = turnRun;
 
         // Create new user message
         const newMessage = {
@@ -4728,6 +4755,8 @@ function LLMAgent({ isRouteActive = true }) {
             investigateMode: investigateEnabled,
             effort: turnEffort,
             modeSource: 'submitted',
+            // What it was asked with (tier, filters, ranking), for a Regenerate or an Edit.
+            turnOptions: turnOptionsOf(requestSearchOptions),
             ...(turnAttachments.length ? { attachments: turnAttachments } : {}),
         };
 
@@ -5092,7 +5121,11 @@ function LLMAgent({ isRouteActive = true }) {
                 }
                 abortControllerRef.current = abortController;
             }
+            // Set when a Stop pressed before `Started` is carried out on it: the frames that
+            // arrived in the same chunk behind it are not drawn.
+            let stoppedAtStart = false;
             await llmService.chat(inputText, abortController, (update) => {
+                if (stoppedAtStart) return;
                 trackQuerySubmitSuccess(update);
                 const isActiveStream = activeStreamIdRef.current === streamId;
                 if (!isActiveStream
@@ -5102,6 +5135,7 @@ function LLMAgent({ isRouteActive = true }) {
                 logDev('[LLM] update', update);
                 switch (update.type) {
                     case 'started':
+                        turnRun.started(update.runId);
                         if (!isActiveStream) {
                             if (runConversationId) {
                                 setActiveRun({
@@ -5144,6 +5178,7 @@ function LLMAgent({ isRouteActive = true }) {
                            nothing of substance to save by being faster. */
                         if (stopRequestedStreamRef.current === streamId) {
                             stopRequestedStreamRef.current = null;
+                            stoppedAtStart = true;
                             if (update.runId) {
                                 llmService.cancelRun(update.runId, {
                                     investigate: investigateEnabled,
@@ -5774,11 +5809,13 @@ function LLMAgent({ isRouteActive = true }) {
             console.error('Error in chat:', error);
             // Refused before the stream opened: there is no run to recover (see the 'error' case).
             const refusal = error?.refusal || null;
-            // Deep Research disconnect recovery: poll GET /run/{run_id}
-            if (!refusal && investigateEnabled && runIdRef.current && activeStreamIdRef.current === streamId) {
+            // Deep Research disconnect recovery: poll GET /run/{run_id} — THIS turn's run, by the
+            // id its own `Started` frame named (never the ref, which may be the previous turn's).
+            if (!refusal && investigateEnabled && turnRun.runId && activeStreamIdRef.current === streamId) {
                 try {
-                    const run = await llmService.getRun({ runId: runIdRef.current });
-                    if (run && (run.status === 'complete' || run.response)) {
+                    const run = await llmService.getRun({ runId: turnRun.runId });
+                    if (run && turnRun.claim(run) === RUN_MINE
+                        && (run.status === 'complete' || run.response)) {
                         announceInvestigateComplete();
                         applyPendingClarification(null);
                         setIsProcessing(false);
@@ -5866,6 +5903,13 @@ function LLMAgent({ isRouteActive = true }) {
             );
             if (!refusal && pollSessionId
                 && (activeStreamIdRef.current === streamId || canRecoverDetached())) {
+                /* The session is the conversation's, so until this turn's run registers the
+                   server answers with the previous turn's — finished, with the previous answer
+                   in it. Only a run `turnRun` can show is this turn's is read; one that never
+                   shows up is a turn that is lost, not someone else's answer. (A run with no
+                   id — a clarify round the backend kept after the agent lost it — is polled as
+                   before.) */
+                let foreignPolls = 0;
                 for (let attempt = 0; attempt < 100; attempt += 1) {
                     if (activeStreamIdRef.current !== streamId && !canRecoverDetached()) {
                         outcome = 'released';
@@ -5882,6 +5926,13 @@ function LLMAgent({ isRouteActive = true }) {
                     if (activeStreamIdRef.current !== streamId && !canRecoverDetached()) {
                         outcome = 'released';
                         break;
+                    }
+                    if (run && !missing && run.run_id && turnRun.claim(run) !== RUN_MINE) {
+                        foreignPolls += 1;
+                        if (foreignPolls >= FOREIGN_RUN_POLL_LIMIT) { outcome = 'lost'; break; }
+                        // eslint-disable-next-line no-await-in-loop
+                        await new Promise((resolve) => setTimeout(resolve, RESUME_POLL_MS));
+                        continue;
                     }
                     // The stream is gone but the run is not: keep the panel moving with what
                     // the server says, instead of freezing it on the last frame that arrived.
@@ -5912,7 +5963,12 @@ function LLMAgent({ isRouteActive = true }) {
                                 ...(investigateEnabled ? followupRouteFields(
                                     run.route,
                                     investigateDetailRef.current?.followupRoute,
-                                ) : {}),
+                                ) : {
+                                    // Whether this answer's turn asked for its graph, as the
+                                    // Complete frame would have said (the run echoes it).
+                                    answerOptions: answerOptionsOf(run.answer_options),
+                                    kgQueryList: Array.isArray(run.kg_query_list) ? run.kg_query_list : [],
+                                }),
                                 timestamp,
                                 thinkingSteps: thinkingStepsRef.current,
                                 thoughtDurationMs: Date.now() - requestStartedAt,
@@ -6261,27 +6317,36 @@ function LLMAgent({ isRouteActive = true }) {
         if (content.trim() === '' || isLoading) return;
         const historyId = activeConversationIdRef.current;
         if (!historyId) return;
-        const invocationId = await ensureInvocationIdForIndex(index);
-        if (!invocationId) {
+        if (turnQuestionIndex(chatHistory, index) !== index) return;
+        const rewound = await rewindTurnOnServer(historyId, index);
+        if (rewound === 'unknown') {
             message.error('Unable to edit this message right now.');
             return;
         }
-
-        try {
-            await llmService.rewind(historyId, invocationId);
-        } catch (error) {
+        if (rewound === 'failed') {
             message.error('Unable to rewind conversation. Please try again.');
             return;
         }
         const editedHistory = chatHistory.slice(0, index);
+        const editedQuestion = chatHistory[index];
+        const editedAnswer = chatHistory[index + 1]?.role === 'assistant' ? chatHistory[index + 1] : null;
         setChatHistory(editedHistory);
         setShowReloadPrompt(false);
         // The edited question keeps the files the original was sent with.
         handleSubmit(e, content, null, {
             baseHistory: editedHistory,
-            attachments: chatHistory[index]?.attachments,
+            attachments: editedQuestion?.attachments,
             // At the level it was first asked at, when that is this conversation's pipeline.
-            effort: chatHistory[index]?.effort,
+            effort: editedQuestion?.effort,
+            // And on the tier, filters and answer options it was asked with — without these
+            // it ran (and was charged) at the default tier.
+            searchOptions: resubmitSearchOptions({
+                question: editedQuestion,
+                answer: editedAnswer,
+                serviceTier,
+                composerOptions,
+                effort: editedQuestion?.effort || composerEffort,
+            }),
         });
     };
 
@@ -6479,26 +6544,37 @@ function LLMAgent({ isRouteActive = true }) {
         handleSubmit(null, query, null, { forceNewConversation: true });
     };
 
-    const getInvocationIdForTurn = (messages, targetIndex) => {
-        if (!Array.isArray(messages)) return null;
-        const direct = messages[targetIndex]?.invocationId;
-        if (direct) return direct;
-        const prev = messages[targetIndex - 1];
-        return prev?.invocationId || null;
-    };
-
-    const ensureInvocationIdForIndex = async (targetIndex) => {
-        const existing = getInvocationIdForTurn(chatHistory, targetIndex);
-        if (existing) return existing;
-        const historyId = activeConversationIdRef.current;
-        if (!historyId) return null;
+    /* Take the turn whose question is at `questionIndex` — and every turn after it — off the
+       server's copy, before Regenerate or Edit asks it again (rewindTarget.js). Only that turn
+       is ever addressed: its own row id or invocation id, or, when the screen has neither (a
+       stopped or failed turn never got a `Saved` frame), the same turn found in the server's
+       copy by its place and its words. A stopped or failed turn IS on the server (the backend
+       saves the question when the run starts and answers it with the stopped note or the
+       error), so it is rewound like any other and the new answer does not land beside a stale
+       pair; a turn the server never saved has nothing to rewind. The screen is never replaced
+       by the server's list here: the caller slices its own copy at the same turn.
+       'ok' | 'unknown' (the turn could not be told apart; nothing was deleted) | 'failed'. */
+    const rewindTurnOnServer = async (historyId, questionIndex) => {
+        let target = localTurnTarget(chatHistory, questionIndex);
+        if (!target) {
+            let found;
+            try {
+                const detail = await fetchConversationDetail(historyId);
+                found = serverTurnTarget(detail?.messages || [], chatHistory, questionIndex);
+            } catch (error) {
+                logDev('[LLM] rewind: could not read the server copy', error);
+                return 'failed';
+            }
+            if (found.unsaved) return 'ok';
+            if (!found.messageId) return 'unknown';
+            target = { messageId: found.messageId };
+        }
         try {
-            const detail = await fetchConversationDetail(historyId);
-            const refreshed = detail?.messages || [];
-            setChatHistory(refreshed);
-            return getInvocationIdForTurn(refreshed, targetIndex);
+            await llmService.rewind(historyId, target);
+            return 'ok';
         } catch (error) {
-            return null;
+            logDev('[LLM] rewind failed', error);
+            return 'failed';
         }
     };
 
@@ -6512,15 +6588,12 @@ function LLMAgent({ isRouteActive = true }) {
         const userMessage = chatHistory[index - 1];
         if (!userMessage || userMessage.role !== 'user') return;
 
-        const invocationId = await ensureInvocationIdForIndex(index);
-        if (!invocationId) {
+        const rewound = await rewindTurnOnServer(historyId, index - 1);
+        if (rewound === 'unknown') {
             message.error('Unable to regenerate this response right now.');
             return;
         }
-
-        try {
-            await llmService.rewind(historyId, invocationId);
-        } catch (error) {
+        if (rewound === 'failed') {
             message.error('Unable to rewind conversation. Please try again.');
             return;
         }
@@ -6532,6 +6605,15 @@ function LLMAgent({ isRouteActive = true }) {
             // The same question, so the same files, at the same level.
             attachments: userMessage.attachments,
             effort: assistantMessage.effort || userMessage.effort,
+            // And on the same tier, filters and answer options — without these it ran (and
+            // was charged) at the default tier.
+            searchOptions: resubmitSearchOptions({
+                question: userMessage,
+                answer: assistantMessage,
+                serviceTier,
+                composerOptions,
+                effort: assistantMessage.effort || userMessage.effort || composerEffort,
+            }),
         });
     };
 
@@ -6630,6 +6712,59 @@ function LLMAgent({ isRouteActive = true }) {
            logged and ignored rather than blocking the user from stopping their view. */
         const runId = runIdRef.current;
         const investigate = Boolean(runningInvestigateRef.current);
+        const pendingStreamId = activeStreamIdRef.current;
+        /* Stop before this turn's run has a name (its `Started` frame not yet in).
+
+           Aborting the socket here is what made an early Stop do nothing (prod report
+           2026-12-15): the backend runs the agent detached from the socket, so the run went
+           on, answered, saved and charged — and the abort meant the `Started` frame, the one
+           place the submit stops its run by id, never arrived. So the socket is LEFT OPEN:
+           the stop is recorded, the bubble says so, and the submit cancels the run by id the
+           moment `Started` names it, then lets go. The backend then saves the stopped note
+           and closes the turn as a reader's Stop (`cancel_chat_run`; it settles the turn's
+           credits as for any Stop after the run started).
+
+           If `Started` never comes (a request stuck before the agent, a Started with no run
+           id), the fallback lets go of the socket after a grace period and cancels by the
+           session — only a run this turn's record can show is its own (turnRun.js), never the
+           previous turn's. A guest's run cannot be cancelled at all (the cancel needs the
+           owner's token), so a guest's Stop only lets go, as before. */
+        const awaitingStart = Boolean(pendingStreamId) && !runId && !isGuest
+            && !resumingConversationRef.current;
+        if (awaitingStart) {
+            if (stopRequestedStreamRef.current === pendingStreamId) return;
+            stopRequestedStreamRef.current = pendingStreamId;
+            const turn = activeTurnRunRef.current;
+            const stopSessionId = sessionIdRef.current;
+            setStreamingStepName('Stopping…');
+            updateRunningChatHistory((prev) => withStoppedMessage(prev, { investigate }));
+            window.setTimeout(async () => {
+                // `Started` arrived and dealt with it (it clears the mark), or a new turn did.
+                if (stopRequestedStreamRef.current !== pendingStreamId) return;
+                if (activeStreamIdRef.current === pendingStreamId && abortControllerRef.current) {
+                    abortControllerRef.current.abort();
+                }
+                if (!stopSessionId || !turn) return;
+                for (let attempt = 0; attempt < STOP_BEFORE_START_RETRIES; attempt += 1) {
+                    try {
+                        // eslint-disable-next-line no-await-in-loop
+                        const run = await llmService.getRun({ sessionId: stopSessionId });
+                        if (run?.run_id && turn.claim(run) === RUN_MINE) {
+                            if (run.status === 'running') {
+                                // eslint-disable-next-line no-await-in-loop
+                                await llmService.cancelRun(run.run_id, { investigate });
+                            }
+                            return;
+                        }
+                    } catch (error) {
+                        logDev('cancelRun (stop before start) failed', error);
+                    }
+                    // eslint-disable-next-line no-await-in-loop
+                    await new Promise((resolve) => { window.setTimeout(resolve, STOP_BEFORE_START_RETRY_MS); });
+                }
+            }, STOP_BEFORE_START_GRACE_MS);
+            return;
+        }
         if (runId) {
             llmService.cancelRun(runId, { investigate }).catch((error) => {
                 logDev('cancelRun failed', error);
@@ -6691,7 +6826,7 @@ function LLMAgent({ isRouteActive = true }) {
            not swap one for the other. A run that had already streamed text keeps it: partial
            work is still worth reading. */
         updateRunningChatHistory((prev) => withStoppedMessage(prev, { investigate }));
-    }, [applyPendingClarification, llmService, updateRunningChatHistory]);
+    }, [applyPendingClarification, isGuest, llmService, updateRunningChatHistory]);
 
     const renderMessages = () => {
         // Only the last assistant card is the one being written, and every use of the live-run
@@ -7450,6 +7585,7 @@ function LLMAgent({ isRouteActive = true }) {
                 investigateMode: investigateEnabled,
                 effort: turnEffort,
                 modeSource: 'submitted',
+                turnOptions: turnOptionsOf(requestSearchOptions),
                 ...(turnAttachments.length ? { attachments: turnAttachments } : {}),
             };
             let history = [...base, userMessage, {
@@ -7476,10 +7612,15 @@ function LLMAgent({ isRouteActive = true }) {
                 writeConversationMessages(conversationId, history);
             };
 
+            // This follow-up's own run, the only one its recovery may read (turnRun.js).
+            const turnRun = createTurnRun();
             try {
                 await llmService.chat(entry.text, new AbortController(), (update) => {
                     trackQuerySubmitSuccess(update);
                     switch (update.type) {
+                        case 'started':
+                            turnRun.started(update.runId);
+                            break;
                         case 'step':
                             if (update.step === 'Error') {
                                 settleWith({
@@ -7590,6 +7731,9 @@ function LLMAgent({ isRouteActive = true }) {
                    nothing: the exchange stays visibly unfinished and opening the conversation
                    resumes it through the ordinary reattach path. */
                 let outcome = 'unknown';
+                // Until this follow-up's run registers, the session answers with the previous
+                // turn's — whose answer is not this question's (see handleSubmit).
+                let foreignPolls = 0;
                 for (let attempt = 0; attempt < 100 && !settled; attempt += 1) {
                     let run = null;
                     let missing = false;
@@ -7598,13 +7742,22 @@ function LLMAgent({ isRouteActive = true }) {
                     } catch (pollError) {
                         missing = pollError?.response?.status === 404;
                     }
+                    if (run && !missing && run.run_id && turnRun.claim(run) !== RUN_MINE) {
+                        foreignPolls += 1;
+                        if (foreignPolls >= FOREIGN_RUN_POLL_LIMIT) { outcome = 'lost'; break; }
+                        await new Promise((resolve) => setTimeout(resolve, RESUME_POLL_MS));
+                        continue;
+                    }
                     if (run && (run.status === 'complete' || run.response)) {
                         succeeded = true;
                         settleWith({
                             role: 'assistant',
                             content: run.response || '',
                             references: parseReferences(run.references),
-                            ...(investigateEnabled ? followupRouteFields(run.route) : {}),
+                            ...(investigateEnabled ? followupRouteFields(run.route) : {
+                                answerOptions: answerOptionsOf(run.answer_options),
+                                kgQueryList: Array.isArray(run.kg_query_list) ? run.kg_query_list : [],
+                            }),
                             timestamp,
                             thinkingSteps: [...localThinkingSteps],
                             thoughtDurationMs: Date.now() - requestStartedAt,

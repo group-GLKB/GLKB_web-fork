@@ -229,11 +229,30 @@ const AboutPage = () => {
         const targetId = location.hash.replace('#', '').trim();
         if (!targetId) return undefined;
 
-        // Wait for layout so the scroll lands on the right section.
-        const timer = window.setTimeout(() => {
-            document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 0);
-        return () => window.clearTimeout(timer);
+        // The pinned scroll scenes above the section and the lazy images keep changing the
+        // page's height for a moment after it mounts, so one smooth scroll on the first tick
+        // landed short of it (prod report 2026-12-15, "Blog" from another page). Jump there at
+        // once and again as the layout settles, until the reader scrolls on their own.
+        let stopped = false;
+        const stop = () => { stopped = true; };
+        const jump = () => {
+            if (stopped) return;
+            const target = document.getElementById(targetId);
+            if (!target) return;
+            if (Math.abs(target.getBoundingClientRect().top) > 2) {
+                target.scrollIntoView({ behavior: 'auto', block: 'start' });
+            }
+        };
+        const timers = [0, 150, 400, 900, 1600].map((ms) => window.setTimeout(jump, ms));
+        window.addEventListener('load', jump);
+        ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach((type) => (
+            window.addEventListener(type, stop, { passive: true, once: true })
+        ));
+        return () => {
+            timers.forEach((t) => window.clearTimeout(t));
+            window.removeEventListener('load', jump);
+            ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach((type) => window.removeEventListener(type, stop));
+        };
     }, [location.hash]);
 
     // One card plus its gap per press, so the row steps rather than glides.

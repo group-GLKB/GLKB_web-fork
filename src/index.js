@@ -1,5 +1,6 @@
 import './index.css';
 import './utils/axiosConfig'; // Import axios interceptor configuration
+import { initSentry } from './utils/sentry';
 
 import React, { Suspense, useEffect, useState } from 'react';
 
@@ -28,7 +29,7 @@ import {
   hasSeenAbout,
   shouldEnterChat,
 } from './config/entryRoutes';
-import { LITERATURE_REVIEW_ENABLED, OAUTH_CONNECT_ENABLED, SHOW_API_DOCS } from './config/features';
+import { GRAPH_VIEWER_ENABLED, LITERATURE_REVIEW_ENABLED, OAUTH_CONNECT_ENABLED, SHOW_API_DOCS } from './config/features';
 import { canonicalUrlFor, isIndexablePath, normalizeSeoPath } from './config/publicSeo';
 
 /* Everything past the landing page and the chat is fetched when it is asked for.
@@ -64,7 +65,6 @@ const MaintenancePage = React.lazy(() => import('./components/MaintenancePage'))
 const ResultPage = React.lazy(() => import('./components/ResultPage'));
 const GraphViewer = React.lazy(() => import('./components/GraphViewer'));
 const AnswerGraphDemo = React.lazy(() => import('./components/AnswerGraph/Demo'));
-const TestAuth = React.lazy(() => import('./components/TestAuth'));
 const OAuthConsent = React.lazy(() => import('./components/OAuthConsent'));
 
 const RESIZE_OBSERVER_NOISE = [
@@ -204,15 +204,15 @@ function AppWithRoutes() {
                     <Route path="/api-docs/*" element={<Navigate to="/" replace />} />
                 )}
                 {/* An outside app (Claude, ChatGPT) asking to use the reader's account: glkb-backend's
-                    /oauth/authorize sends the browser here. Standalone, like sign-in; off on
-                    glkb.org for now (config/features.js OAUTH_CONNECT_ENABLED). */}
+                    /oauth/authorize sends the browser here. Standalone, like sign-in; behind
+                    config/features.js OAUTH_CONNECT_ENABLED (on everywhere since 2026-12-17). */}
                 <Route
                     path="/oauth/authorize"
                     element={OAUTH_CONNECT_ENABLED ? <OAuthConsent /> : <Navigate to="/" replace />}
                 />
                 <Route element={<AppLayout />}>
                     <Route path='/search' element={<ResultPage />} />
-                    <Route path='/graph-viewer' element={<GraphViewer />} />
+                    <Route path='/graph-viewer' element={GRAPH_VIEWER_ENABLED ? <GraphViewer /> : <Navigate to="/" replace />} />
                     <Route path='/demo/answer-graph' element={<AnswerGraphDemo />} />
                     <Route path="/" element={<RootRoute />} />
                     <Route path={CHAT_HOME_PATH} element={<HomePage />} />
@@ -245,7 +245,6 @@ function AppWithRoutes() {
                     <Route path="/library" element={<Library />} />
                     <Route path="/account" element={<AccountPage />} />
                     <Route path="/admin/feedback" element={<FeedbackAdmin />} />
-                    <Route path="/test-auth" element={<TestAuth />} />
 
                     {/* Authentication routes */}
                     <Route path="/login" element={<LoginRedirect />} />
@@ -296,6 +295,8 @@ function ShowWhenRendered({ children }) {
     }, []);
     return children;
 }
+
+initSentry();
 
 const rootElement = document.getElementById('root');
 rootElement.removeAttribute('data-public-html');

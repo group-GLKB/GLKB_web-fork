@@ -10,8 +10,11 @@ import { MemoryRouter } from 'react-router-dom';
 import ApiPage from './index';
 import { getApiKeyUsage, listApiKeys, setApiKeyLimit } from '../../service/ApiKeys';
 
+const SIGNED_IN = { user: { id: 7, email: 'tester@example.com', username: 'tester' }, isAuthenticated: true, loading: false };
+let mockAuth = SIGNED_IN;
+const mockOpenLoginModal = jest.fn();
 jest.mock('../Auth/AuthContext', () => ({
-    useAuth: () => ({ user: { id: 7, email: 'tester@example.com', username: 'tester' }, isAuthenticated: true }),
+    useAuth: () => ({ ...mockAuth, openLoginModal: mockOpenLoginModal }),
 }));
 jest.mock('../../utils/gtag', () => ({ trackGtagEvent: jest.fn() }));
 jest.mock('../../service/ApiKeys', () => ({
@@ -46,6 +49,7 @@ const openLimitDialog = async () => {
 
 beforeEach(() => {
     jest.clearAllMocks();
+    mockAuth = SIGNED_IN;
     window.matchMedia = window.matchMedia || (() => ({
         matches: false, addListener: () => {}, removeListener: () => {},
         addEventListener: () => {}, removeEventListener: () => {},
@@ -95,4 +99,37 @@ it('keeps the dialog open and says why when the backend refuses', async () => {
 
     expect((await within(dialog).findByRole('alert')).textContent).toBe('API key not found');
     expect(screen.getByRole('dialog')).toBeTruthy();
+});
+
+// Prod report 2026-12-15: a guest who opened API got a 401, and the 401 handler reloaded the
+// whole page onto /login. The page now asks nothing of the backend for a guest and offers the
+// sign-in overlay instead.
+it('asks a guest to sign in instead of loading keys', async () => {
+    mockAuth = { user: null, isAuthenticated: false, loading: false };
+    renderPage();
+    await waitFor(() => expect(mockOpenLoginModal).toHaveBeenCalled());
+    expect(listApiKeys).not.toHaveBeenCalled();
+    expect(getApiKeyUsage).not.toHaveBeenCalled();
+});
+
+it('waits for the session before loading anything', () => {
+    mockAuth = { user: null, isAuthenticated: false, loading: true };
+    renderPage();
+    expect(mockOpenLoginModal).not.toHaveBeenCalled();
+    expect(listApiKeys).not.toHaveBeenCalled();
+});
+
+// Prod report 2026-12-15: "Usage this month" added up each key's all-time counters.
+it('shows this month under "Usage this month", not the keys\' all-time totals', async () => {
+    listApiKeys.mockResolvedValue([KEY]);
+    getApiKeyUsage.mockResolvedValue({
+        api_list: [{ id: 12, queries: 900, token: 123456, api_costs: 4321 }],
+        balance_remaining: 1000,
+        this_month: { queries: 3, total_tokens: 4500, cost_usd: 1.25 },
+    });
+    renderPage();
+    const tile = async (label) => (await screen.findByText(label)).parentElement.textContent;
+    await waitFor(async () => expect(await tile('Total Queries')).toBe('Total Queries3'));
+    expect(await tile('Total Tokens')).toBe('Total Tokens4,500');
+    expect(await tile('Total Cost')).toBe('Total Cost$1.25');
 });

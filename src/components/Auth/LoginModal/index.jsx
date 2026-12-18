@@ -322,8 +322,8 @@ const LoginModal = ({ returnTo = '' } = {}) => {
               <div id="login-invite-code-hint" className={`invite-code-hint is-${invite.status}`} aria-live="polite">
                 {invite.status === 'checking' && 'Checking…'}
                 {invite.status === 'valid' && (Number.isFinite(invite.credits)
-                  ? `You'll get ${invite.credits.toLocaleString('en-US')} bonus credits when you sign up.`
-                  : "You'll get bonus credits when you sign up.")}
+                  ? `You'll get ${invite.credits.toLocaleString('en-US')} bonus credits with your first question.`
+                  : "You'll get bonus credits with your first question.")}
                 {invite.status === 'stored' && 'Invite code applied.'}
                 {invite.status === 'invalid' && "This invite code isn't valid. You can still sign in."}
               </div>
