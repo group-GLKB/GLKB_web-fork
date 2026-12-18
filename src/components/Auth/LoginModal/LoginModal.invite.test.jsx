@@ -62,7 +62,7 @@ it('checks a typed code when the field is left, and stores it when good', async 
     expect(field).toHaveValue('K3XA9QPM');
     fireEvent.blur(field);
 
-    expect(await screen.findByText("You'll get 200 bonus credits when you sign up.")).toBeInTheDocument();
+    expect(await screen.findByText("You'll get 200 bonus credits with your first question.")).toBeInTheDocument();
     expect(mockState.checks).toEqual(['K3XA9QPM']);
     expect(localStorage.getItem('glkb_referral_code')).toBe('K3XA9QPM');
 });

@@ -57,7 +57,7 @@ describe('signing in with an invite code', () => {
       { email: 'friend@example.com', code: '123456', referral_code: 'K3XA9QPM' },
       { withCredentials: true },
     );
-    expect(result.referral).toEqual({ applied: true, credits: 200, reason: null });
+    expect(result.referral).toEqual({ applied: true, credits: 200, reason: null, pending: false });
     expect(localStorage.getItem('glkb_referral_code')).toBeNull();
   });
 

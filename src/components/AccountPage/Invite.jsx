@@ -32,8 +32,8 @@ const copyText = async (text) => {
 export const inviteRulesText = (referral) => {
     if (!referral) return '';
     const parts = [
-        `Friends who sign up with your link get ${count(referral.inviteeCredits)} credits.`,
-        `You get ${count(referral.inviterCredits)} credits after each one asks their first question.`,
+        // Both bonuses are paid together, at the friend's first answered question (2026-12-17).
+        `Friends who sign up with your link get ${count(referral.inviteeCredits)} credits, and you get ${count(referral.inviterCredits)}, when each one asks their first question.`,
     ];
     if (Number.isFinite(referral.maxInvites)) {
         parts.push(`Up to ${count(referral.maxInvites)} friend${referral.maxInvites === 1 ? '' : 's'}.`);
