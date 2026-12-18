@@ -457,3 +457,23 @@ describe('funnel metrics from an agent frame', () => {
         expect(extractFunnelMetrics({ step: 'Processing', content: 'hello' })).toBeNull();
     });
 });
+
+/* prod report 2026-12-15: a guest's per-browser allowance never ran out, because the stream
+   request crossed sites without credentials, so the `glkb_guest` cookie was never sent (nor
+   the one the answer set, kept). */
+describe('the guest cookie', () => {
+    const sentConfig = () => axios.post.mock.calls[0][2];
+    afterEach(() => localStorage.removeItem('access_token'));
+
+    it('a guest stream is sent with credentials, so the cookie goes with it', async () => {
+        localStorage.removeItem('access_token');
+        await run({});
+        expect(sentConfig().withCredentials).toBe(true);
+    });
+
+    it('a signed-in stream is identified by its token, not the cookie', async () => {
+        localStorage.setItem('access_token', 'jwt');
+        await run({});
+        expect(sentConfig().withCredentials).toBeUndefined();
+    });
+});

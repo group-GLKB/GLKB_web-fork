@@ -18,7 +18,7 @@
  * PMID the conversation does not contain) or `Error`; either may carry `credits`.
  */
 import axios from '../utils/axiosConfig';
-import { refusalOf } from './LLMAgent';
+import { guestCookieConfig, refusalOf } from './LLMAgent';
 
 export const SIDE_CHAT_ENDPOINT = '/api/v1/new-llm-agent/side-chat';
 
@@ -222,6 +222,8 @@ export const streamSideChat = async (body, { signal, onFrame } = {}) => {
         frames.forEach((frame) => onFrame?.(frame));
     };
     const post = () => axios.post(SIDE_CHAT_ENDPOINT, body, {
+        // A guest's side question is counted against the same per-browser cookie.
+        ...guestCookieConfig(),
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         responseType: 'text',
         signal,

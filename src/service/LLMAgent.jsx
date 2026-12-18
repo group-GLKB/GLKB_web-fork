@@ -59,6 +59,15 @@ const hasStoredToken = () => {
     }
 };
 
+/* A guest's requests have to carry the `glkb_guest` cookie: the backend counts a guest's
+   credits per browser by it (`deps.get_guest_id`), and the API is on another site than the
+   page, so the browser leaves the cookie off — and ignores the one the answer sets — unless the
+   request is sent with credentials. Without it every guest question arrived as a new browser
+   and the per-browser allowance never ran out (prod report 2026-12-15). The backend sets the
+   cookie `SameSite=None; Secure; HttpOnly` and answers CORS with credentials allowed. Only
+   without a token: a signed-in request is identified by its JWT. */
+export const guestCookieConfig = () => (hasStoredToken() ? {} : { withCredentials: true });
+
 const runUnavailableToGuests = () => {
     const error = new Error('A guest\'s run cannot be polled');
     error.response = { status: 404, data: { detail: 'Run polling needs a signed-in account' } };
@@ -705,6 +714,7 @@ export class LLMAgentService {
             const streamEndpoint = investigateEnabled ? resolveInvestigateStreamUrl() : DEFAULT_STREAM_ENDPOINT;
 
             const post = () => axios.post(streamEndpoint, payload, {
+                ...guestCookieConfig(),
                 headers: {
                     'Content-Type': 'application/json',
                     Accept: 'text/event-stream',
