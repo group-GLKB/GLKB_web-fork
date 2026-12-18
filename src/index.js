@@ -64,7 +64,6 @@ const MaintenancePage = React.lazy(() => import('./components/MaintenancePage'))
 const ResultPage = React.lazy(() => import('./components/ResultPage'));
 const GraphViewer = React.lazy(() => import('./components/GraphViewer'));
 const AnswerGraphDemo = React.lazy(() => import('./components/AnswerGraph/Demo'));
-const TestAuth = React.lazy(() => import('./components/TestAuth'));
 const OAuthConsent = React.lazy(() => import('./components/OAuthConsent'));
 
 const RESIZE_OBSERVER_NOISE = [
@@ -245,7 +244,6 @@ function AppWithRoutes() {
                     <Route path="/library" element={<Library />} />
                     <Route path="/account" element={<AccountPage />} />
                     <Route path="/admin/feedback" element={<FeedbackAdmin />} />
-                    <Route path="/test-auth" element={<TestAuth />} />
 
                     {/* Authentication routes */}
                     <Route path="/login" element={<LoginRedirect />} />
