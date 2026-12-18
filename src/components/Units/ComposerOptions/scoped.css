@@ -141,8 +141,24 @@
 }
 
 .composer-options-tool-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
     font-size: 14px;
     font-weight: 600;
+}
+
+/* "Recommended" beside a tool's name (the knowledge graph at High and Extra). */
+.composer-options-recommended {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #F2F6FF;
+    border: 1px solid #BBCFFE;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    color: #155DFC;
 }
 
 .composer-options-tool-desc {
