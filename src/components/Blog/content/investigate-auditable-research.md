@@ -2,7 +2,7 @@
 slug: investigate-auditable-research
 kicker: GLKB · product article
 date: Aug 11, 2026
-cta: [Try Investigate →](/)
+cta: [Try Investigate →](/chat)
 cardTitle: How Investigate turns this graph into an auditable research report
 readNext: glkb-knowledge-graph
 toc:
