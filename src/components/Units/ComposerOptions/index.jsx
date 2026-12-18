@@ -4,11 +4,13 @@
  * (article type, sort).
  *
  * What the choices send (`answerFlags`, `searchFilters`):
- *   Knowledge Graph  -> `graph: true`   (the answer's knowledge-graph view). Auto: on from Medium up.
+ *   Knowledge Graph  -> `graph: true`   (the answer's knowledge-graph view). Auto: on from High up.
  *   Figures          -> `figures: true` (figures from the cited papers). Auto: on from High up,
  *                                         so off at Medium.
- * Both start Off (product decision, 2026-11-02): a question asks for neither unless the reader
- * turns one on here.
+ * Knowledge Graph starts on Auto (owner, 2026-12-18): a High answer draws its answer graph unless
+ * the reader turns it off, and at High and Extra the drawer marks it "Recommended". Low and Medium
+ * still ask for no graph unless the reader picks On. (Both tools started Off from 2026-11-02, and
+ * Auto meant the graph from Medium up.) Figures still starts Off.
  * Extra (deep research) always includes both and runs its own retrieval, so at Extra the tools
  * say so, the filters give way to a note, and neither is sent.
  *
@@ -28,8 +30,9 @@ import { ReactComponent as SearchOptionsIcon } from '../../../img/llm/search_opt
 import { trackGtagEvent } from '../../../utils/gtag';
 
 export const DEFAULT_COMPOSER_OPTIONS = {
-    // Off by default, like Figures (2026-11-02; it was Auto, i.e. on in Chat).
-    kg: 'off',
+    // Auto (owner, 2026-12-18): on at High and up, off at Low and Medium. It was Off from
+    // 2026-11-02, like Figures.
+    kg: 'auto',
     fig: 'off',
     paperType: 'All types',
     sortBy: 'Default',
@@ -43,7 +46,7 @@ const TOOLS = [
         label: 'Knowledge Graph',
         Icon: GraphIcon,
         description: "Show how GLKB's knowledge graph connects the entities in the answer.",
-        hint: 'Auto uses it from Medium effort up.',
+        hint: 'Auto uses it from High effort up.',
     },
     {
         key: 'fig',
@@ -67,8 +70,14 @@ const FILTERS = [
     },
 ];
 
-// Auto's rule: the knowledge graph from Medium up, figures from High up.
-const AUTO_FROM = { kg: ['medium', 'high', 'extra', 'max'], fig: ['high', 'extra', 'max'] };
+// Auto's rule: both from High up (the knowledge graph was from Medium up until 2026-12-18).
+const AUTO_FROM = { kg: ['high', 'extra', 'max'], fig: ['high', 'extra', 'max'] };
+
+// Where the drawer marks a tool "Recommended" (owner, 2026-12-18): the knowledge graph at High and
+// Extra, the levels whose answers draw the answer graph (what the answer says, as a graph).
+const RECOMMENDED_AT = { kg: ['high', 'extra'] };
+
+export const isRecommendedTool = (key, effort) => Boolean(RECOMMENDED_AT[key]?.includes(effort));
 
 const toolOn = (key, choice, effort) => choice === 'on' || (choice === 'auto' && AUTO_FROM[key].includes(effort));
 
@@ -163,7 +172,12 @@ const ComposerOptions = ({
                         <div className="composer-options-tool" key={key}>
                             <Icon className="composer-options-tool-icon" aria-hidden="true" />
                             <div className="composer-options-tool-main">
-                                <div className="composer-options-tool-label">{label}</div>
+                                <div className="composer-options-tool-label">
+                                    {label}
+                                    {isRecommendedTool(key, effort) && (
+                                        <span className="composer-options-recommended">Recommended</span>
+                                    )}
+                                </div>
                                 <div className="composer-options-tool-desc">{description}</div>
                                 <div className="composer-options-tool-choices" role="radiogroup" aria-label={label}>
                                     {TOOL_CHOICES.map((choice) => {
