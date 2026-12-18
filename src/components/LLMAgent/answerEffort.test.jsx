@@ -221,8 +221,9 @@ describe('the submit paths (index.jsx)', () => {
     it('a regenerate or an edit re-asks at the level the question was asked at', () => {
         expect(between('const handleRegenerateResponse', 'const handleAskInInvestigate'))
             .toContain('effort: assistantMessage.effort || userMessage.effort,');
-        expect(between('const handleSaveEdit', 'const handleCopyMessage'))
-            .toContain('effort: chatHistory[index]?.effort,');
+        const edit = between('const handleSaveEdit', 'const handleCopyMessage');
+        expect(edit).toContain('const editedQuestion = chatHistory[index];');
+        expect(edit).toContain('effort: editedQuestion?.effort,');
     });
 
     it('Saved stamps the exchange with its row, invocation id and level', () => {

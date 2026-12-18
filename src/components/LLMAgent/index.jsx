@@ -130,6 +130,7 @@ import { followupRouteFields, routedPresentation } from '../../service/followupR
 import { getCurrentUser } from '../../service/Auth';
 import { answerOptionsForTurn } from './answerOptions';
 import { createTurnRun, FOREIGN_RUN_POLL_LIMIT, RUN_MINE } from './turnRun';
+import { resubmitSearchOptions, turnOptionsOf } from './resubmitOptions';
 import {
   applyStreamCredits,
   fetchUsage,
@@ -4753,6 +4754,8 @@ function LLMAgent({ isRouteActive = true }) {
             investigateMode: investigateEnabled,
             effort: turnEffort,
             modeSource: 'submitted',
+            // What it was asked with (tier, filters, ranking), for a Regenerate or an Edit.
+            turnOptions: turnOptionsOf(requestSearchOptions),
             ...(turnAttachments.length ? { attachments: turnAttachments } : {}),
         };
 
@@ -6326,14 +6329,25 @@ function LLMAgent({ isRouteActive = true }) {
             return;
         }
         const editedHistory = chatHistory.slice(0, index);
+        const editedQuestion = chatHistory[index];
+        const editedAnswer = chatHistory[index + 1]?.role === 'assistant' ? chatHistory[index + 1] : null;
         setChatHistory(editedHistory);
         setShowReloadPrompt(false);
         // The edited question keeps the files the original was sent with.
         handleSubmit(e, content, null, {
             baseHistory: editedHistory,
-            attachments: chatHistory[index]?.attachments,
+            attachments: editedQuestion?.attachments,
             // At the level it was first asked at, when that is this conversation's pipeline.
-            effort: chatHistory[index]?.effort,
+            effort: editedQuestion?.effort,
+            // And on the tier, filters and answer options it was asked with — without these
+            // it ran (and was charged) at the default tier.
+            searchOptions: resubmitSearchOptions({
+                question: editedQuestion,
+                answer: editedAnswer,
+                serviceTier,
+                composerOptions,
+                effort: editedQuestion?.effort || composerEffort,
+            }),
         });
     };
 
@@ -6584,6 +6598,15 @@ function LLMAgent({ isRouteActive = true }) {
             // The same question, so the same files, at the same level.
             attachments: userMessage.attachments,
             effort: assistantMessage.effort || userMessage.effort,
+            // And on the same tier, filters and answer options — without these it ran (and
+            // was charged) at the default tier.
+            searchOptions: resubmitSearchOptions({
+                question: userMessage,
+                answer: assistantMessage,
+                serviceTier,
+                composerOptions,
+                effort: assistantMessage.effort || userMessage.effort || composerEffort,
+            }),
         });
     };
 
@@ -7555,6 +7578,7 @@ function LLMAgent({ isRouteActive = true }) {
                 investigateMode: investigateEnabled,
                 effort: turnEffort,
                 modeSource: 'submitted',
+                turnOptions: turnOptionsOf(requestSearchOptions),
                 ...(turnAttachments.length ? { attachments: turnAttachments } : {}),
             };
             let history = [...base, userMessage, {
