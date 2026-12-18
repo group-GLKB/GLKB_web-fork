@@ -204,8 +204,8 @@ function AppWithRoutes() {
                     <Route path="/api-docs/*" element={<Navigate to="/" replace />} />
                 )}
                 {/* An outside app (Claude, ChatGPT) asking to use the reader's account: glkb-backend's
-                    /oauth/authorize sends the browser here. Standalone, like sign-in; off on
-                    glkb.org for now (config/features.js OAUTH_CONNECT_ENABLED). */}
+                    /oauth/authorize sends the browser here. Standalone, like sign-in; behind
+                    config/features.js OAUTH_CONNECT_ENABLED (on everywhere since 2026-12-17). */}
                 <Route
                     path="/oauth/authorize"
                     element={OAUTH_CONNECT_ENABLED ? <OAuthConsent /> : <Navigate to="/" replace />}

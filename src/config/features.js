@@ -166,25 +166,27 @@ export const SIDE_CHAT_ENABLED = !isProductionSite();
  *                      reader home.
  *   Account page       "Connected apps", with Disconnect (components/AccountPage/ConnectedApps.jsx)
  *
- *   !isProductionSite()   on for dev.glkb.org and localhost, off on glkb.org (current since
- *                         2026-11-20, like the other new features)
- *   true                  on everywhere
+ *   !isProductionSite()   on for dev.glkb.org and localhost, off on glkb.org (2026-11-20 to
+ *                         2026-12-17, like the other new features)
+ *   true                  on everywhere (current since 2026-12-17, owner, after the prod report
+ *                         of 2026-12-15 found MCP sign-in could not work on glkb.org)
  *
  * On also needs glkb-backend's `/api/v1/oauth` (backend `/oauth/authorize` is what sends a reader
- * here at all). Connected apps hides itself when its list cannot be read.
+ * here at all), with the production backend's FRONTEND_BASE_URL, OAUTH_ISSUER and MCP_PUBLIC_URL
+ * naming the public addresses. Connected apps hides itself when its list cannot be read.
  */
-export const OAUTH_CONNECT_ENABLED = !isProductionSite();
+export const OAUTH_CONNECT_ENABLED = true;
 
 /**
  * Whether a chat's header offers "Suggestions" (components/LLMAgent/SuggestionDialog.jsx,
  * service/Suggestions.js; backend `POST /api/v1/suggestions`, added 2026-12-10).
  *
- *   !isProductionSite()   on for dev.glkb.org and localhost, off on glkb.org (current since
- *                         2026-12-10: the production backend has no `/suggestions` yet, so every
- *                         suggestion sent from glkb.org would fail)
- *   true                  on everywhere, once the production backend has POST /api/v1/suggestions
+ *   !isProductionSite()   on for dev.glkb.org and localhost, off on glkb.org (2026-12-10 to
+ *                         2026-12-17: the production backend had no `/suggestions` yet)
+ *   true                  on everywhere (current since 2026-12-17: the production backend has
+ *                         had POST /api/v1/suggestions since the 2026-12-11 release, afbc858)
  */
-export const SUGGESTIONS_ENABLED = !isProductionSite();
+export const SUGGESTIONS_ENABLED = true;
 
 /**
  * Whether the search page offers "Open new Graph Viewer" and `/graph-viewer` exists
