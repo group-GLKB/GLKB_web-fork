@@ -12,6 +12,13 @@ test.use({ viewport: { width: 1600, height: 900 } });
 const withCacheBuster = (text) => `${text} (ignore the trailing digits: ${Math.floor(Math.random() * 1000000)})`;
 
 test('AI Chat returns a non-empty response', { timeout: 150000 }, async ({ page }) => {
+  /* The "Anything off in this answer?" card (FeedbackNudge.jsx) floats over the end of the
+     answer, some time after it finishes, and takes the clicks meant for the buttons under it.
+     Close it whenever it gets in the way, as a reader would. */
+  await page.addLocatorHandler(page.getByTestId('feedback-nudge'), async (nudge) => {
+    await nudge.getByRole('button', { name: 'Not now' }).click();
+  });
+
   await page.goto('/chat');
 
   // Type a question and submit (auth guard bypassed via storageState)
@@ -104,7 +111,8 @@ test('AI Chat returns a non-empty response', { timeout: 150000 }, async ({ page 
   await page.getByRole('button', { name: 'Download this Q&A' }).click();
   expect((await qaDownload).suggestedFilename()).toBeTruthy();
 
-  await page.getByRole('button', { name: 'Share feedback' }).click();
+  // Reads "Feedback", plus "+N credits" while a comment on this answer can still earn them.
+  await page.getByRole('button', { name: /^Feedback/ }).click();
   await expect(page.getByText('Share your feedback')).toBeVisible({ timeout: 5000 });
   await page.getByRole('button', { name: 'Cancel' }).click(); // no fake rating gets submitted
 

@@ -19,7 +19,12 @@ const INVESTIGATE_TIMEOUT_MS = 20 * 60 * 1000;
 // for the backend's finalize step (no SLA — see the comment at its use below), and for the
 // graph card. One pool, not a separate guess per step, so a slow step doesn't starve the ones
 // after it of time the outer test.setTimeout never gave them to begin with.
-const POST_ANSWER_BUDGET_MS = 5 * 60 * 1000;
+const POST_ANSWER_BUDGET_MS = 7 * 60 * 1000;
+// The app gives the backend 60s to build the answer graph (service/answerGraph.js) and only then
+// asks for the basic one, so the card can rightly take well over a minute to appear.
+const GRAPH_CARD_TIMEOUT_MS = 150 * 1000;
+// Held back from the finalize waits for the graph-card checks that follow them.
+const GRAPH_RESERVE_MS = 4 * 60 * 1000;
 
 // The backend caches by exact query text — a fixed question every hour would quietly start
 // serving a cached answer instead of exercising a real run.
@@ -123,7 +128,7 @@ test('Investigate mode reaches an answer, clicking through any clarifying questi
      shape of check as ai-chat.spec.js otherwise — the response and its citations. Read fresh at
      each wait below (not snapshotted once) so the second wait does not re-spend time the first
      one already used. */
-  const remainingForFinalize = () => Math.max(60000, deadline + POST_ANSWER_BUDGET_MS - Date.now() - 2 * 60 * 1000);
+  const remainingForFinalize = () => Math.max(60000, deadline + POST_ANSWER_BUDGET_MS - Date.now() - GRAPH_RESERVE_MS);
   const citationLinks = response.locator('a[href*="pubmed.ncbi.nlm.nih.gov"]');
   await expect(citationLinks.first()).toBeVisible({ timeout: remainingForFinalize() });
 
@@ -134,14 +139,12 @@ test('Investigate mode reaches an answer, clicking through any clarifying questi
   // Text-derived graphs are fetched only when their placeholder enters the viewport.
   const placeholder = response.locator(':scope > span[aria-hidden="true"]').first();
   if (await placeholder.count()) await placeholder.evaluate(el => el.scrollIntoView({ block: 'center' }));
-  await expect(card).toBeAttached({ timeout: 60000 });
+  await expect(card).toBeAttached({ timeout: GRAPH_CARD_TIMEOUT_MS });
   await card.scrollIntoViewIfNeeded();
   await expect(card).toBeVisible({ timeout: 60000 });
-  /* Investigate draws the basic graph (AnswerGraph/index.jsx) today, since ANSWER_GRAPH_V2_ENABLED
-     is !isProductionSite() (config/features.js) and this suite runs against glkb.org. Matching
-     both the basic graph's testid/copy and the answer graph's (AnswerGraphV2.jsx) keeps this
-     working once that flag turns on in production — ZoomControls and LegendToggle below are
-     shared by both, so those checks need no such split. */
+  /* Investigate draws the answer graph (AnswerGraphV2.jsx; on glkb.org since 2026-12-11), or the
+     basic one (AnswerGraph/index.jsx) when that cannot be built, so match either's testid and
+     copy. ZoomControls and LegendToggle below are shared by both, so those checks need no split. */
   const graphCanvas = card.locator('[data-testid="answer-graph-canvas"], [data-testid="answer-graph-v2-canvas"]');
   await expect(graphCanvas.locator('canvas').first()).toBeVisible();
   await expect(card.getByText('Entities', { exact: true })).toBeVisible();

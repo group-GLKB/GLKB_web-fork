@@ -25,9 +25,10 @@
 import { test, expect } from '@playwright/test';
 
 const QUESTION_BASE = 'What is BRCA1 and what is its role in DNA repair?';
-// Long enough that the run is unambiguously mid-flight: the agent spends this long on tool
-// calls before the first answer token, so the interruption lands during the work, not after.
-const MID_RUN_MS = 9000;
+// Early enough that the run is still going: measured on glkb.org 2026-12-18, this question's
+// first answer text lands at about 6s and the whole answer is done by 7-11s. The 9s this used
+// to wait often interrupted nothing, because the answer had already finished.
+const MID_RUN_MS = 3000;
 const SETTLE_TIMEOUT_MS = 150000;
 
 /* The backend now caches by exact query text, so asking the same fixed question every hour
@@ -101,8 +102,10 @@ test.describe('an answer survives', () => {
         await page.reload({ waitUntil: 'domcontentloaded' });
 
         // The question comes back from the run snapshot, and the answer is reattached to by
-        // run id — neither may wait on the history row being written.
-        expect((await askedQuestions(page)).join(' ')).toContain('BRCA1');
+        // run id — neither may wait on the history row being written. Polled, because the page
+        // has only just loaded; kept short, so it is still the snapshot being checked.
+        await expect.poll(async () => (await askedQuestions(page)).join(' '), { timeout: 10000 })
+            .toContain('BRCA1');
         expect(await settled(page)).toBeGreaterThan(0);
         // Never the interrupted prompt: there was something to reattach to.
         await expect(page.getByText('Response interrupted')).toHaveCount(0);

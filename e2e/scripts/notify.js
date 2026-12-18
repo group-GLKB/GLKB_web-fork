@@ -89,6 +89,8 @@ function buildSubject(recipient, severity, failures, runId) {
   const tag = `[${TEAM_LABEL[recipient] || recipient.toUpperCase()}][${SEVERITY_LABEL[severity] || severity.toUpperCase()}]`;
 
   if (recipient === 'ops') {
+    if (failures.some((f) => f.type === 'monitoring_down'))
+      return `${tag} Monitoring is down, no tests ran — run ${runId}`;
     const hasAuth = failures.some((f) => f.type === 'auth');
     return hasAuth
       ? `${tag} Auth failure — Playwright tests blocked`
@@ -146,7 +148,7 @@ function buildEmailHtml(recipient, severity, failures, runId, repo) {
 
     <div style="padding:24px 28px">
       <div style="font-size:13px;color:#555;margin-bottom:20px;line-height:1.6">
-        <strong>${failures.length} test${failures.length > 1 ? 's' : ''} failed</strong> in the scheduled Playwright run.<br>
+        <strong>${failures.some((f) => f.type === 'monitoring_down') ? 'No tests ran' : `${failures.length} test${failures.length > 1 ? 's' : ''} failed`}</strong> in the scheduled Playwright run.<br>
         Time: ${now} &nbsp;·&nbsp; Run: <a href="${logsUrl}" style="color:#1a56db">#${runId}</a>
       </div>
 
@@ -214,17 +216,25 @@ async function sendEmail(to, subject, text, html) {
 }
 
 async function main() {
-  if (!fs.existsSync(RESULTS_FILE)) {
-    console.error(`${RESULTS_FILE} not found`);
-    process.exit(1);
-  }
-
-  const results = JSON.parse(fs.readFileSync(RESULTS_FILE, 'utf-8'));
+  // No results file: the job failed before any test ran (npm ci, or the browser install timing
+  // out). That is still an outage of the monitoring, so ops hears about it.
+  const testsRan = fs.existsSync(RESULTS_FILE);
+  const results = testsRan ? JSON.parse(fs.readFileSync(RESULTS_FILE, 'utf-8')) : {};
   const runId = process.env.GITHUB_RUN_ID || 'local';
   const repo = process.env.GITHUB_REPOSITORY || 'unknown/repo';
 
   // Group failures by recipient:severity
   const groups = {};
+
+  if (!testsRan) {
+    groups['ops:error'] = [{
+      test: 'No tests ran',
+      file: 'playwright.yml',
+      error: 'The job failed before the tests started (dependency or browser install). See the run log.',
+      type: 'monitoring_down',
+      severity: 'error',
+    }];
+  }
 
   for (const suite of results.suites || []) {
     const file = suite.title.split('/').pop();

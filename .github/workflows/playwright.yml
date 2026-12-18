@@ -15,10 +15,15 @@ jobs:
     - uses: actions/checkout@v4
     - uses: actions/setup-node@v4
       with:
-        node-version: lts/*
+        # Pinned: lts/* moved to Node 26 on 2026-11-02, where Playwright 1.58's browser
+        # install hung until the job timed out (microsoft/playwright#40724).
+        node-version: 24
     - name: Install dependencies
       run: npm ci
     - name: Install Playwright Browsers
+      # A hung step fails here, so the failure notification below goes out; the job's own
+      # timeout counts as cancelled and notifies nobody.
+      timeout-minutes: 10
       run: npx playwright install --with-deps chromium
     - name: Run Playwright tests
       run: PLAYWRIGHT_JSON_OUTPUT_NAME=playwright-results.json npx playwright test --reporter=json,html
