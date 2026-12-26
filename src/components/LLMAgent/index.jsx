@@ -8344,9 +8344,8 @@ function LLMAgent({ isRouteActive = true }) {
                                                         <Box className="llm-header-actions">
                                                         {/* Suggestions about this conversation (2026-12-10):
                                                             signed-in readers only, since the backend
-                                                            records whose suggestion it is. Off on
-                                                            glkb.org until its backend has
-                                                            /suggestions (SUGGESTIONS_ENABLED). */}
+                                                            records whose suggestion it is
+                                                            (SUGGESTIONS_ENABLED). */}
                                                         {SUGGESTIONS_ENABLED && !authLoading && isAuthenticated && (
                                                             <MuiButton
                                                                 className={`llm-header-side-chat llm-header-suggestion${useMobileReferencesDrawer ? ' mobile' : ''}`}

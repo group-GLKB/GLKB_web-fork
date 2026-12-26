@@ -2123,7 +2123,7 @@
 
 /* The feedback button under an answer (2026-12-10): a labelled pill rather than the bare
    thumbs icon, which the owner found easy to miss. The latest answer adds what a comment on
-   it earns ("+5 credits") while it can still earn it. */
+   it earns ("+20 credits") while it can still earn it. */
 .message-action-row .answer-feedback-button {
     display: inline-flex;
     align-items: center;
