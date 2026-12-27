@@ -1,6 +1,6 @@
 /**
- * The header's "Suggestions" dialog (2026-12-10): the reader writes a suggestion about the
- * conversation, is told useful ones earn free credits, and hears back once the backend saved it.
+ * The suggestion dialog: the reader writes what GLKB could do better, is told useful ones earn free
+ * credits, and hears back once the backend saved it.
  */
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -17,7 +17,7 @@ jest.mock('../../service/Suggestions', () => {
 const open = (props = {}) => {
     const onSubmitted = jest.fn();
     const onClose = jest.fn();
-    render(<SuggestionDialog open historyId={7} onClose={onClose} onSubmitted={onSubmitted} {...props} />);
+    render(<SuggestionDialog open page="/library" onClose={onClose} onSubmitted={onSubmitted} {...props} />);
     return { onSubmitted, onClose };
 };
 
@@ -40,13 +40,13 @@ test('submit is off until something is written', () => {
     expect(submitButton()).toBeEnabled();
 });
 
-test('sends the suggestion with the conversation and reports it saved', async () => {
+test('sends the suggestion with the page and reports it saved', async () => {
     submitSuggestion.mockResolvedValue({ ok: true, message: 'Suggestion saved', created_at: '2026-12-10T00:00:00' });
     const { onSubmitted } = open();
     type('Show more recent trials');
     fireEvent.click(submitButton());
     await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith({ text: SUGGESTION_SAVED_TEXT }));
-    expect(submitSuggestion).toHaveBeenCalledWith({ historyId: 7, suggestion: 'Show more recent trials' });
+    expect(submitSuggestion).toHaveBeenCalledWith({ page: '/library', suggestion: 'Show more recent trials' });
 });
 
 test('a failure stays in the dialog with the server’s message', async () => {

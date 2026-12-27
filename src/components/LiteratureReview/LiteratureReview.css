@@ -376,8 +376,8 @@
   background: var(--color-background-surface, #fff);
 }
 .lr-mtopbar-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 96px; align-items: center; min-height: 52px; }
+.lr-mtopbar-start { justify-self: start; display: flex; }
 .lr-mtopbar-back {
-  justify-self: start;
   display: inline-flex;
   align-items: center;
   justify-content: center;

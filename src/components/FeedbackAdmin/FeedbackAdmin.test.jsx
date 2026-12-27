@@ -104,7 +104,7 @@ test('switching tabs loads that status', async () => {
     listFeedbackForReview.mockResolvedValue({ ...PAGE, items: [], total: 0 });
     render(<FeedbackAdmin />);
     expect(await screen.findByText('Nothing to review.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: /All feedback/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'All' }));
     await waitFor(() => expect(listFeedbackForReview).toHaveBeenLastCalledWith({ status: 'all', limit: 50, offset: 0 }));
     expect(await screen.findByText('None yet.')).toBeInTheDocument();
 });
@@ -171,4 +171,29 @@ test('the call helper', () => {
         .toBe('100 credits granted. Thank-you email sent to a@b.org.');
     expect(callDoneText({ credits_granted: 100, email_sent: false, item: { contact: { method: 'other_email', value: 'a@b.org' } } }))
         .toBe('100 credits granted.');
+});
+
+test('a suggestion with the same id as a feedback is its own row, reviewed at its own path', async () => {
+    const suggestion = {
+        ...ITEM, kind: 'suggestion', rating: null, pair_index: null, question: null, answer: null, instant_credits: 0,
+        feedback: 'Let me export to Word.', history_id: null, page: '/library',
+        contact: { method: null, value: null }, user_email: 'asker@example.com',
+    };
+    listFeedbackForReview.mockResolvedValue({
+        ...PAGE, items: [{ ...ITEM, kind: 'feedback' }, suggestion], total: 2, counts: { ...PAGE.counts, pending: 2 },
+    });
+    reviewFeedback.mockResolvedValue({
+        credits_granted: 50, email_sent: false, item: { ...suggestion, review_status: 'adopted', review_credits: 50 },
+    });
+    render(<FeedbackAdmin />);
+    const card = await screen.findByRole('article', { name: 'Suggestion 3' });
+    expect(within(card).getByText('Sent from /library')).toBeInTheDocument();
+    expect(within(card).getByText('Not asked about contact')).toBeInTheDocument();
+    expect(within(card).queryByLabelText(/of 5 stars/)).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Adopt · +50 credits' }));
+    expect(await screen.findByText('50 credits granted. No email: they were not asked if we may write.')).toBeInTheDocument();
+    expect(reviewFeedback).toHaveBeenCalledWith(3, expect.objectContaining({ kind: 'suggestion', decision: 'adopt' }));
+    const other = screen.getByRole('article', { name: 'Feedback 3' });
+    expect(within(other).queryByText(/Adopted/)).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /To review/ })).toHaveTextContent('1');
 });

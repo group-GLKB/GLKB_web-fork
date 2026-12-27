@@ -178,8 +178,9 @@ export const SIDE_CHAT_ENABLED = !isProductionSite();
 export const OAUTH_CONNECT_ENABLED = true;
 
 /**
- * Whether a chat's header offers "Suggestions" (components/LLMAgent/SuggestionDialog.jsx,
- * service/Suggestions.js; backend `POST /api/v1/suggestions`, added 2026-12-10).
+ * Whether "Suggestions" is offered: in the sidebar, Settings and the site footer, so on every page
+ * (components/Suggestions, service/Suggestions.js; backend `POST /api/v1/suggestions`). It was in
+ * the chat's header, about that conversation, from 2026-12-10 to 12-27.
  *
  *   !isProductionSite()   on for dev.glkb.org and localhost, off on glkb.org (2026-12-10 to
  *                         2026-12-17: the production backend had no `/suggestions` yet)

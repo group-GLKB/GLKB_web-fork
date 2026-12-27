@@ -35,7 +35,6 @@ import {
   EditNote as EditNoteIcon,
   ExpandMore as ExpandMoreIcon,
   ForumOutlined as ForumOutlinedIcon,
-  LightbulbOutlined as LightbulbOutlinedIcon,
   ScienceOutlined as ScienceOutlinedIcon,
 } from '@mui/icons-material';
 import {
@@ -116,7 +115,6 @@ import { ReactComponent as ThumbsUpDownIcon } from '../../img/llm/thumbs_up_down
 import { CHAT_HOME_PATH, CHAT_NEW_PATH } from '../../config/entryRoutes';
 import FeedbackDialog from './FeedbackDialog';
 import FeedbackNudge, { dismissNudge, isNudgeDismissed } from './FeedbackNudge';
-import SuggestionDialog from './SuggestionDialog';
 import { canEarnReward, fetchFeedbackReward } from '../../service/Feedback';
 import {
   LLMAgentService,
@@ -160,7 +158,7 @@ import {
   toggleConversationBookmark,
 } from '../../utils/conversationBookmarks';
 import { createQuerySubmitSuccessTracker, trackGtagEvent } from '../../utils/gtag';
-import { CREDITS_PURCHASE_URL, INVESTIGATE_ENABLED, SIDE_CHAT_ENABLED, SUGGESTIONS_ENABLED } from '../../config/features';
+import { CREDITS_PURCHASE_URL, INVESTIGATE_ENABLED, SIDE_CHAT_ENABLED } from '../../config/features';
 import {
     isSideChatShortcut,
     runProgressLines,
@@ -2226,8 +2224,6 @@ function LLMAgent({ isRouteActive = true }) {
     const [feedbackNudgeOpen, setFeedbackNudgeOpen] = useState(false);
     const [feedbackSuccessOpen, setFeedbackSuccessOpen] = useState(false);
     const [feedbackSuccessText, setFeedbackSuccessText] = useState('Feedback submitted.');
-    // The header's "Suggestions" dialog: the conversation it was opened on, or null when closed.
-    const [suggestionTarget, setSuggestionTarget] = useState(null);
     const [isEditingChatTitle, setIsEditingChatTitle] = useState(false);
     const [chatTitleDraft, setChatTitleDraft] = useState('');
     const [isQueryLimitReached, setIsQueryLimitReached] = useState(false);
@@ -7067,15 +7063,21 @@ function LLMAgent({ isRouteActive = true }) {
     };
 
     /* The feedback button under an answer passes the answer's row id (the `Saved` frame's
-       `messageId`, or the stored message's `id`): feedback is per answer, and only a named
-       answer can earn the comment reward (FeedbackDialog). */
+       `messageId`, or the stored message's `id`): feedback is about one answer, and the
+       backend refuses it without one (FeedbackDialog). What is about GLKB in general is a
+       suggestion (components/Suggestions). */
     const handleOpenFeedback = (messageId) => {
         const historyId = activeConversationIdRef.current || activeConversationId;
         if (!historyId) {
             message.error('Open a saved conversation to leave feedback.');
             return;
         }
-        setFeedbackTarget({ historyId, messageId: messageId ?? null });
+        // Feedback is about one answer; one that is not saved yet has no id to name it by.
+        if (messageId == null) {
+            message.error('This answer is not saved yet. Try again in a moment.');
+            return;
+        }
+        setFeedbackTarget({ historyId, messageId });
     };
 
     const handleCloseFeedback = () => setFeedbackTarget(null);
@@ -7099,22 +7101,6 @@ function LLMAgent({ isRouteActive = true }) {
         setFeedbackSuccessOpen(true);
         // The reward is bonus credits: the balance shown in the composer and the header moves.
         if (creditsGranted > 0) fetchUsage({ isAuthenticated: true });
-    };
-
-    /* "Suggestions" in the header: about the whole conversation (a new chat has no id yet, and
-       the backend takes it without one). Saved to the backend's CSV; the success toast is the
-       feedback one. */
-    const handleOpenSuggestion = () => {
-        const historyId = activeConversationIdRef.current || activeConversationId || null;
-        setSuggestionTarget({ historyId });
-    };
-
-    const handleCloseSuggestion = () => setSuggestionTarget(null);
-
-    const handleSuggestionSubmitted = ({ text }) => {
-        setSuggestionTarget(null);
-        setFeedbackSuccessText(text);
-        setFeedbackSuccessOpen(true);
     };
 
     const handleCloseFeedbackSuccess = (_, reason) => {
@@ -8252,13 +8238,6 @@ function LLMAgent({ isRouteActive = true }) {
                 onSubmitted={handleFeedbackSubmitted}
             />
 
-            <SuggestionDialog
-                open={Boolean(suggestionTarget)}
-                historyId={suggestionTarget?.historyId}
-                onClose={handleCloseSuggestion}
-                onSubmitted={handleSuggestionSubmitted}
-            />
-
             <div className="llm-page">
                 <Grid className="llm-grid" container sx={{ width: "100%" }}>
                     <Grid item xs={12} className="llm-subgrid">
@@ -8342,22 +8321,6 @@ function LLMAgent({ isRouteActive = true }) {
                                                             </IconButton>
                                                         </Box>
                                                         <Box className="llm-header-actions">
-                                                        {/* Suggestions about this conversation (2026-12-10):
-                                                            signed-in readers only, since the backend
-                                                            records whose suggestion it is
-                                                            (SUGGESTIONS_ENABLED). */}
-                                                        {SUGGESTIONS_ENABLED && !authLoading && isAuthenticated && (
-                                                            <MuiButton
-                                                                className={`llm-header-side-chat llm-header-suggestion${useMobileReferencesDrawer ? ' mobile' : ''}`}
-                                                                onClick={handleOpenSuggestion}
-                                                                startIcon={<LightbulbOutlinedIcon />}
-                                                                aria-haspopup="dialog"
-                                                                aria-label={useMobileReferencesDrawer ? 'Suggestions' : undefined}
-                                                                title="Suggest how we can improve. Useful suggestions earn free credits."
-                                                            >
-                                                                {useMobileReferencesDrawer ? null : 'Suggestions'}
-                                                            </MuiButton>
-                                                        )}
                                                         {/* The side chat (Codex's "Open Side Chat"): top right
                                                             of a conversation, beside References. */}
                                                         {sideChatAvailable && (
