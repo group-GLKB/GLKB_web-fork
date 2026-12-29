@@ -2078,7 +2078,10 @@ function LLMAgent({ isRouteActive = true }) {
        Before this existed the id lived only in router state and sessionStorage, so a link
        could not open a conversation and closing the tab lost which one was open — the page
        came back empty and bounced to the home page. */
-    const { publicId: routePublicId } = useParams();
+    const { publicId } = useParams();
+    const routePublicId = isRouteActive ? publicId : undefined;
+    const [routeResult, setRouteResult] = useState(null);
+    const [routeAttempt, setRouteAttempt] = useState(0);
     const initialRunSnapshotRef = useRef(undefined);
     if (initialRunSnapshotRef.current === undefined) {
         initialRunSnapshotRef.current = readActiveRunSnapshot() || null;
@@ -3480,6 +3483,16 @@ function LLMAgent({ isRouteActive = true }) {
         let isMounted = true;
 
         const initializeConversations = async () => {
+            const routeFailed = (error) => {
+                if (!isMounted || !routePublicId) return;
+                const status = error?.response?.status;
+                setRouteResult({ id: routePublicId, status: [404, 422, 403].includes(status)
+                    ? 'missing' : 'failed' });
+                setIsConversationLoading(false);
+                setLoadingConversationId(null);
+            };
+            setRouteResult(previous => isAuthenticated && routePublicId && previous?.id === routePublicId
+                ? previous : null);
             if (!isAuthenticated) {
                 setConversationsState([]);
                 setActiveConversationIdState(null);
@@ -3520,12 +3533,15 @@ function LLMAgent({ isRouteActive = true }) {
                 try {
                     fromRoute = await fetchConversationDetailByPublicId(routePublicId);
                 } catch (error) {
-                    // A bad or foreign id is a 404 from the backend, which checks ownership.
-                    // Fall through to whatever else this mount knows about rather than
-                    // stranding the reader on an empty page.
-                    logDev('[LLM] Failed to open conversation from the URL', error);
+                    // Never restore a different conversation under an explicit URL.
+                    routeFailed(error);
+                    return;
                 }
                 if (!isMounted) return;
+                if (!fromRoute?.id) {
+                    routeFailed();
+                    return;
+                }
             }
             let nextActiveId = fromRoute?.id
                 || initialRunSnapshotRef.current?.conversationId
@@ -3573,7 +3589,9 @@ function LLMAgent({ isRouteActive = true }) {
                 logDev('[LLM] Failed to load conversations', error);
             }
 
+            if (!isMounted) return;
             if (shouldSkipRestore) {
+                if (routePublicId) setRouteResult({ id: routePublicId, status: 'ready' });
                 return;
             }
 
@@ -3684,6 +3702,7 @@ function LLMAgent({ isRouteActive = true }) {
                         : displayMessages);
                     setActiveConversationIdState(String(nextActiveId));
                     activeConversationIdRef.current = String(nextActiveId);
+                    if (routePublicId) setRouteResult({ id: routePublicId, status: 'ready' });
                     if (storedAnswered) {
                         // Already answered here, by a recovery the server never heard about.
                         setIsLoading(false);
@@ -3715,6 +3734,7 @@ function LLMAgent({ isRouteActive = true }) {
                         setStreamingStepName('');
                     }
                 } catch (error) {
+                    routeFailed(error);
                     logDev('[LLM] Failed to load conversation detail', error);
                 } finally {
                     if (isMounted && loadingConversationIdRef.current === targetId) {
@@ -3737,7 +3757,7 @@ function LLMAgent({ isRouteActive = true }) {
         // `applyPendingClarification` and `restoreQueuedPrompts` are `useCallback(_, [])` —
         // stable for the life of the mount, so naming them changes nothing but the linter.
     }, [authLoading, isAuthenticated, location.state?.initialQuery, location.state?.conversationId,
-        routePublicId, resumeUnfinishedRun, cancelStreaming,
+        routePublicId, routeAttempt, resumeUnfinishedRun, cancelStreaming,
         applyPendingClarification, restoreQueuedPrompts]);
 
     /* Reattach a run that has no conversation behind it.
@@ -4041,6 +4061,12 @@ function LLMAgent({ isRouteActive = true }) {
      * the answer, wherever they had scrolled to beforehand.
      */
     const scrollFrameRef = useRef(0);
+    // A new chat can gain its URL while streaming. Keep its DOM mounted during that lookup.
+    const ownRun = isLoading && activeConversation?.publicId === routePublicId;
+    const routeStatus = routeResult?.id === routePublicId ? routeResult?.status : null;
+    const linkLoading = authLoading || (isAuthenticated && !routeStatus && !ownRun);
+    const showTranscript = isRouteActive && (!routePublicId
+        || (!linkLoading && !isGuest && (!routeStatus || routeStatus === 'ready')));
     const pinnedToBottomRef = useRef(true);
     const lastMessageCountRef = useRef(chatHistory.length);
     const scrollToBottom = useCallback((smooth = true) => {
@@ -4070,7 +4096,7 @@ function LLMAgent({ isRouteActive = true }) {
         onScroll();
         container.addEventListener('scroll', onScroll, { passive: true });
         return () => container.removeEventListener('scroll', onScroll);
-    }, [activeConversationId, isRouteActive]);
+    }, [activeConversationId, showTranscript]);
 
     const handleClick = (event, link) => {
         event.preventDefault();
@@ -4391,7 +4417,7 @@ function LLMAgent({ isRouteActive = true }) {
     }, []);
 
     useEffect(() => {
-        if (!isRouteActive || useMobileReferencesDrawer || !splitContainerRef.current) return undefined;
+        if (!showTranscript || useMobileReferencesDrawer || !splitContainerRef.current) return undefined;
         const splitContainer = splitContainerRef.current;
 
         const updateReferenceLayout = () => {
@@ -4404,7 +4430,7 @@ function LLMAgent({ isRouteActive = true }) {
         const resizeObserver = new ResizeObserver(updateReferenceLayout);
         resizeObserver.observe(splitContainer);
         return () => resizeObserver.disconnect();
-    }, [isRouteActive, useMobileReferencesDrawer]);
+    }, [showTranscript, useMobileReferencesDrawer]);
 
     const updateSplitWidth = useCallback((clientX) => {
         if (!splitContainerRef.current) return;
@@ -6520,7 +6546,7 @@ function LLMAgent({ isRouteActive = true }) {
             cancelAnimationFrame(animationFrameId);
             container.removeEventListener('scroll', handleScroll);
         };
-    }, [chatHistory, isProcessing]);
+    }, [chatHistory, isProcessing, showTranscript]);
 
     // useEffect(() => {
     //     if (!isLoading && !isProcessing && chatHistory.length > 0) {
@@ -7922,6 +7948,37 @@ function LLMAgent({ isRouteActive = true }) {
     // leave a hidden copy of the very large chat DOM (or its Helmet metadata) in that page.
     if (!isRouteActive) {
         return null;
+    }
+
+    if (!showTranscript) {
+        if (linkLoading) {
+            return <Box sx={{ display: 'grid', placeItems: 'center', height: '100%' }}>
+                <CircularProgress aria-label="Loading conversation" />
+            </Box>;
+        }
+        if (isGuest || routeStatus === 'missing' || routeStatus === 'failed') {
+            const failed = !isGuest && routeStatus === 'failed';
+            return (
+                <Stack alignItems="center" justifyContent="center" spacing={2}
+                    sx={{ height: '100%', p: 3, textAlign: 'center' }}>
+                    <Typography variant="h5" component="h1">
+                        {isGuest ? 'Sign in to view this conversation'
+                            : failed ? 'Could not load conversation' : 'Conversation not found'}
+                    </Typography>
+                    <Typography role="alert" color="text.secondary">
+                        {isGuest ? 'Sign in with the account that created it. If the link is incorrect or the conversation was deleted, it won’t be available.'
+                            : failed ? 'Please try again in a moment.'
+                                : 'The link may be incorrect, the conversation was deleted, or you may not have access.'}
+                    </Typography>
+                    {isGuest && <MuiButton variant="contained" onClick={() => openLoginModal()}>Sign in</MuiButton>}
+                    {failed && <MuiButton variant="contained" onClick={() => {
+                        setRouteResult(null);
+                        setRouteAttempt(n => n + 1);
+                    }}>Try again</MuiButton>}
+                    <MuiButton onClick={() => navigate(CHAT_HOME_PATH)}>Back to chat</MuiButton>
+                </Stack>
+            );
+        }
     }
 
     if (hasNothingToShow) {

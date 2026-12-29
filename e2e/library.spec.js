@@ -73,6 +73,8 @@ test('Library: bookmarked chat and reference surface there, and group into a fol
   const folderName = `test-folder-${Date.now()}`;
   await page.getByRole('button', { name: 'Add folder' }).click();
   await expect(page.getByRole('dialog')).toBeVisible({ timeout: 5000 });
+  await page.getByLabel('Folder name').fill('   ');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Save' })).toBeDisabled();
   await page.getByLabel('Folder name').fill(folderName);
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog')).not.toBeVisible({ timeout: 5000 });
@@ -112,6 +114,8 @@ test('Library: bookmarked chat and reference surface there, and group into a fol
   await page.getByText('Rename', { exact: true }).click();
   const renameDialog = page.getByRole('dialog').filter({ hasText: 'Rename Folder' });
   await expect(renameDialog).toBeVisible({ timeout: 5000 });
+  await renameDialog.getByLabel('Folder name').fill('   ');
+  await expect(renameDialog.getByRole('button', { name: 'Save' })).toBeDisabled();
   await renameDialog.getByLabel('Folder name').fill(renamedFolderName);
   await renameDialog.getByRole('button', { name: 'Save' }).click();
   await expect(renameDialog).not.toBeVisible({ timeout: 5000 });

@@ -1112,7 +1112,12 @@
 }
 
 @media (max-width: 767px) {
-    .feedback-float { padding: 0 24px; }
+    /* Let the dock reserve the wrapped card's full height so the last answer
+       and its actions can scroll above it, even with larger phone fonts. */
+    .feedback-float {
+        position: static;
+        padding: 8px 24px;
+    }
 }
 
 @media (min-width: 981px) {

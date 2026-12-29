@@ -880,7 +880,7 @@ const Library = () => {
 
     const handleOpenFolderDialog = (folder = null) => {
         setFolderRenameTarget(folder);
-        setFolderDialogName(folder?.name || '');
+        setFolderDialogName(folder?.name ?? getUniqueFolderName(folders));
         setFolderDialogOpen(true);
     };
 
@@ -891,12 +891,8 @@ const Library = () => {
     };
 
     const handleSaveFolderDialog = async () => {
-        const trimmed = folderDialogName.trim();
-        if (!trimmed && folderRenameTarget?.fid) {
-            handleCloseFolderDialog();
-            return;
-        }
-        const nameToUse = trimmed || getUniqueFolderName(folders);
+        const nameToUse = folderDialogName.trim();
+        if (!nameToUse) return;
         try {
             if (folderRenameTarget?.fid) {
                 await updateFavoriteFolder(folderRenameTarget.fid, nameToUse);
@@ -1316,6 +1312,9 @@ const Library = () => {
                         label="Folder name"
                         placeholder={DEFAULT_FOLDER_NAME}
                         value={folderDialogName}
+                        onFocus={(event) => event.target.select()}
+                        error={Boolean(folderDialogName) && !folderDialogName.trim()}
+                        helperText={folderDialogName && !folderDialogName.trim() ? 'Enter a folder name.' : ''}
                         onChange={(event) => setFolderDialogName(event.target.value)}
                         inputProps={{ maxLength: 60 }}
                         sx={{
@@ -1334,7 +1333,7 @@ const Library = () => {
                     </MuiButton>
                     <MuiButton
                         onClick={handleSaveFolderDialog}
-                        disabled={folderRenameTarget ? !folderDialogName.trim() : false}
+                        disabled={!folderDialogName.trim()}
                         className="library-dialog-action library-dialog-action--primary"
                     >
                         Save
