@@ -8,7 +8,7 @@ import '@testing-library/jest-dom';
 
 import FeedbackNudge, { dismissNudge, isNudgeDismissed, nudgeText } from './FeedbackNudge';
 
-const TERMS = { minCommentWords: 20, instantCredits: 5, interviewCredits: 100 };
+const TERMS = { minCommentWords: 10, instantCredits: 20, interviewCredits: 100 };
 
 beforeEach(() => window.localStorage.clear());
 
@@ -18,7 +18,7 @@ test('says what feedback earns, and opens or closes', () => {
     render(<FeedbackNudge terms={TERMS} onOpen={onOpen} onDismiss={onDismiss} />);
     expect(screen.getByText('Anything off in this answer?')).toBeInTheDocument();
     expect(screen.getByTestId('feedback-nudge')).toHaveTextContent(
-        'Tell us in 20 words or more and get 5 credits. Open to a short call with our team? We’ll add 100 more.',
+        'Tell us in 10 words or more and get 20 credits. Open to a short call with our team? We’ll add 100 more.',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Give feedback' }));
     expect(onOpen).toHaveBeenCalled();

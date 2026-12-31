@@ -12,8 +12,9 @@ import { Link, useNavigate } from 'react-router-dom';
 
 import { CITE_PAGE_PATH } from '../../config/citeApp';
 import { ABOUT_PATH, CHAT_HOME_PATH } from '../../config/entryRoutes';
-import { SHOW_API_DOCS } from '../../config/features';
+import { SHOW_API_DOCS, SUGGESTIONS_ENABLED } from '../../config/features';
 import citeAppIcon from '../../img/cite/app-icon.png';
+import { openSuggestions } from '../../utils/suggestions';
 
 // The app's own mark and wordmark, not the About-only lockup that used to sit here:
 // this is one site, and the logo above the marketing pages is the logo above the app.
@@ -119,6 +120,9 @@ export const SiteFooter = ({ withCta = true, onViewDemo }) => {
                         {/* No refund policy page exists yet: until one does, refunds go through Contact Us. */}
                         <Link to="/contact">Refund &amp; Cancellation</Link>
                         <Link to="/contact">Contact Us</Link>
+                        {SUGGESTIONS_ENABLED && (
+                            <button type="button" onClick={openSuggestions}>Suggestions</button>
+                        )}
                     </div>
                     <span className="site-footer-copyright">© 2026 Liu Lab</span>
                 </div>

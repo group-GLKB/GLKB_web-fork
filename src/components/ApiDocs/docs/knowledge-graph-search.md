@@ -43,7 +43,17 @@ A full-text search over titles and abstracts. `limit` is 1 to 200 (default 10).
 GET /search/semantic-search?query=drugs%20that%20protect%20the%20kidney%20in%20diabetes&level=abstract&limit=10
 ```
 
-Finds papers whose abstracts (`level=abstract`, the default) or single sentences (`level=sentence`) are closest in meaning to your query, even when they use other words. `query` is at most 1,000 characters; `limit` is 1 to 50.
+By default, `level=abstract` ranks papers by how closely their abstracts match the meaning of your query. `query` is at most 1,000 characters. `limit` is 1 to 50.
+
+To find individual sentences, set `level=sentence`.
+
+```
+GET /search/semantic-search?query=BRCA1%20DNA%20repair&level=sentence&limit=5
+```
+
+GLKB first finds relevant papers, then ranks a sample of their sentences by semantic similarity to your query. Each result contains the original sentence ID (`s.id`) and text (`s.text`). The search covers the shortlisted papers only.
+
+A successful search with no matches returns `200` and `[]`. If the search service fails, the API returns `500` with an error message in `detail`.
 
 ## How two entities are connected
 

@@ -1,8 +1,8 @@
 /**
- * "Suggestions" on the conversation (2026-12-10): the reader writes what they would like
- * improved, and the backend saves it with their account and this conversation
- * (service/Suggestions.js). The team reads them and, for ones it finds useful, adds free
- * credits by hand — the dialog says so, and promises nothing more.
+ * "Share a suggestion" (2026-12-10; about GLKB in general since 2026-12-27): the reader writes what
+ * GLKB could do better, and the backend saves it with their account (service/Suggestions.js). The
+ * team reads them beside the feedback on answers and, for ones it finds useful, adds free credits:
+ * the dialog says so, and promises nothing more. Comments on one answer go in its Feedback dialog.
  *
  * Styled like FeedbackDialog.
  */
@@ -35,12 +35,13 @@ const fieldSx = {
     '& .MuiInputBase-input::placeholder': { color: 'var(--color-grey-400)', opacity: 1 },
 };
 
-export const SUGGESTION_INTRO = 'Is there anything about this conversation you’d like us to improve? '
-    + 'Tell us what worked, what didn’t, or what you’d like GLKB to do.';
+export const SUGGESTION_INTRO = 'What could GLKB do better? Tell us what you’d like added, changed or fixed. '
+    + 'To comment on one answer, use Feedback under that answer.';
 export const SUGGESTION_REWARD_NOTE = 'If we find your suggestion useful, we’ll add free credits to your account.';
+export const SUGGESTION_CONTACT_NOTE = 'We may reply to your account email.';
 export const SUGGESTION_SAVED_TEXT = 'Thanks! Your suggestion has been saved.';
 
-export default function SuggestionDialog({ open, historyId, onClose, onSubmitted }) {
+export default function SuggestionDialog({ open, page, onClose, onSubmitted }) {
     const [text, setText] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
@@ -59,14 +60,12 @@ export default function SuggestionDialog({ open, historyId, onClose, onSubmitted
         setSubmitting(true);
         setError('');
         try {
-            const result = await submitSuggestion({ historyId, suggestion: text });
+            const result = await submitSuggestion({ page, suggestion: text });
             if (result?.ok !== true) throw new Error(result?.message || 'Suggestion submission failed.');
             onSubmitted({ text: SUGGESTION_SAVED_TEXT });
         } catch (err) {
             setSubmitting(false);
-            setError(err?.response?.status === 404
-                ? 'This conversation could not be found. Reload the page and try again.'
-                : feedbackErrorText(err, 'Failed to send your suggestion. Please try again.'));
+            setError(feedbackErrorText(err, 'Failed to send your suggestion. Please try again.'));
         }
     };
 
@@ -122,6 +121,9 @@ export default function SuggestionDialog({ open, historyId, onClose, onSubmitted
                         autoFocus
                         sx={fieldSx}
                     />
+                    <Typography sx={textSx('14px', 400, 'var(--color-text-tertiary)')}>
+                        {SUGGESTION_CONTACT_NOTE}
+                    </Typography>
                 </Box>
 
                 {error ? (
@@ -159,7 +161,8 @@ export default function SuggestionDialog({ open, historyId, onClose, onSubmitted
                             textTransform: 'none',
                             px: '16px',
                             py: '8px',
-                            minWidth: '170px',
+                            minWidth: { xs: 0, sm: '170px' },
+                            whiteSpace: 'nowrap',
                             '&:hover': { backgroundColor: 'var(--color-blue-600)' },
                             '&.Mui-disabled': {
                                 backgroundColor: 'var(--color-blue-200)',

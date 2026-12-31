@@ -64,6 +64,19 @@ const TierPicker = ({
         onOpenChangeRef.current?.(isOpen);
     }, [isOpen]);
 
+    useEffect(() => {
+        if (!isOpen) return undefined;
+        const onKeyDown = (event) => {
+            if (event.key !== 'Escape' || event.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setIsOpen(false);
+            anchorRef.current?.focus({ preventScroll: true });
+        };
+        document.addEventListener('keydown', onKeyDown, true);
+        return () => document.removeEventListener('keydown', onKeyDown, true);
+    }, [isOpen]);
+
     const { tiers, defaultTier, selected, selectedRow, clearResolved } = useTierChoice({
         value, pipeline, isGuest, onResolveDefault,
     });

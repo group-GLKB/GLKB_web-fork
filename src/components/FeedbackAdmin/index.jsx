@@ -29,10 +29,16 @@ const TABS = [
     { id: 'calls', label: 'Calls' },
     { id: 'adopted', label: 'Adopted' },
     { id: 'dismissed', label: 'Dismissed' },
-    { id: 'all', label: 'All feedback' },
+    { id: 'all', label: 'All' },
 ];
 const PAGE = 50;
 const REVIEW_HOURS = 48;
+const PER_ANSWER_SINCE = new Date('2026-12-09T00:00:00Z');
+
+/* Feedback and suggestions number their rows separately: a row is its kind AND its id. A
+   backend from before the merge sends no kind, and only feedback. */
+const isSuggestion = (item) => item?.kind === 'suggestion';
+const rowKey = (item) => `${item.kind || 'feedback'}-${item.id}`;
 
 const formatWhen = (value) => {
     const date = parseServerTime(value);
@@ -66,6 +72,7 @@ export const adoptedText = ({ credits_granted: credits, email_sent: emailed, ite
     if (isEmailContact(item.contact)) {
         return `${granted} The email could not be sent; write to ${item.contact.value} yourself.`;
     }
+    if (isSuggestion(item)) return `${granted} No email: they were not asked if we may write.`;
     return `${granted} They chose not to be contacted.`;
 };
 
@@ -124,6 +131,7 @@ function FeedbackCard({ item, reviewCredits, interviewCredits, onReviewed }) {
         setError('');
         try {
             const data = await reviewFeedback(item.id, {
+                kind: item.kind,
                 decision,
                 note: note.trim(),
                 message: decision === 'adopt' ? message.trim() : '',
@@ -138,9 +146,9 @@ function FeedbackCard({ item, reviewCredits, interviewCredits, onReviewed }) {
     };
 
     return (
-        <article className="fa-card" aria-label={`Feedback ${item.id}`}>
+        <article className="fa-card" aria-label={`${isSuggestion(item) ? 'Suggestion' : 'Feedback'} ${item.id}`}>
             <header className="fa-card-head">
-                <Stars rating={item.rating} />
+                {isSuggestion(item) ? <span className="fa-chip">Suggestion</span> : <Stars rating={item.rating} />}
                 <span className="fa-user">{item.user_email || `user ${item.user_id}`}</span>
                 <span className="fa-when">{formatWhen(item.updated_at || item.created_at)}</span>
                 {waited !== null ? (
@@ -161,16 +169,27 @@ function FeedbackCard({ item, reviewCredits, interviewCredits, onReviewed }) {
             </header>
 
             {item.feedback ? <p className="fa-comment">{item.feedback}</p> : <p className="fa-muted">Stars only.</p>}
-            <p className="fa-contact">{contactText(item.contact)}</p>
+            <p className="fa-contact">
+                {isSuggestion(item) && !item.contact?.method ? 'Not asked about contact' : contactText(item.contact)}
+            </p>
 
-            {item.question || item.answer ? (
+            {isSuggestion(item) ? (
+                <p className="fa-muted">
+                    {item.page ? `Sent from ${item.page}`
+                        : item.conversation_title ? `Conversation: ${item.conversation_title}` : 'About GLKB in general.'}
+                </p>
+            ) : item.question || item.answer ? (
                 <details className="fa-context">
                     <summary>The question and answer</summary>
                     {item.question ? <p className="fa-question">{item.question}</p> : null}
                     {item.answer ? <pre className="fa-answer">{item.answer}</pre> : null}
                 </details>
             ) : (
-                <p className="fa-muted">Rated the whole conversation (before per-answer feedback).</p>
+                <p className="fa-muted">
+                    {parseServerTime(item.created_at) < PER_ANSWER_SINCE
+                        ? 'Rated the whole conversation (before per-answer feedback).'
+                        : 'The reader regenerated or edited this answer since, so it is no longer in the conversation.'}
+                </p>
             )}
 
             {item.reviewed_by ? (
@@ -277,7 +296,7 @@ export default function FeedbackAdmin() {
     const onReviewed = (item) => {
         setPage((prev) => {
             if (!prev) return prev;
-            const before = prev.items.find((row) => row.id === item.id);
+            const before = prev.items.find((row) => rowKey(row) === rowKey(item));
             const counts = { ...prev.counts };
             countKeys(before).forEach((key) => {
                 if (counts[key] !== undefined) counts[key] = Math.max(0, counts[key] - 1);
@@ -285,7 +304,7 @@ export default function FeedbackAdmin() {
             countKeys(item).forEach((key) => {
                 if (counts[key] !== undefined) counts[key] += 1;
             });
-            return { ...prev, counts, items: prev.items.map((row) => (row.id === item.id ? item : row)) };
+            return { ...prev, counts, items: prev.items.map((row) => (rowKey(row) === rowKey(item) ? item : row)) };
         });
     };
 
@@ -294,7 +313,7 @@ export default function FeedbackAdmin() {
             <main className="fa-main">
                 <h1>Feedback review</h1>
                 <p className="fa-intro">
-                    Readers’ comments on answers, oldest first. Adopting one adds {page?.review_credits ?? 50} credits
+                    Readers’ comments on answers, and their suggestions, oldest first. Adopting one adds {page?.review_credits ?? 50} credits
                     to the reader’s account and sends a thank-you to an email contact. We aim to review within {REVIEW_HOURS} hours.
                     Readers who offered a short call are under Calls: set it up through their contact, then mark it
                     done to add {page?.interview_credits ?? 100} credits.
@@ -335,7 +354,7 @@ export default function FeedbackAdmin() {
                     <div className="fa-list">
                         {page.items.map((item) => (
                             <FeedbackCard
-                                key={item.id}
+                                key={rowKey(item)}
                                 item={item}
                                 reviewCredits={page.review_credits}
                                 interviewCredits={page.interview_credits ?? 0}

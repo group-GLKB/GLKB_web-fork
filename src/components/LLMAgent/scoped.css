@@ -1112,7 +1112,12 @@
 }
 
 @media (max-width: 767px) {
-    .feedback-float { padding: 0 24px; }
+    /* Let the dock reserve the wrapped card's full height so the last answer
+       and its actions can scroll above it, even with larger phone fonts. */
+    .feedback-float {
+        position: static;
+        padding: 8px 24px;
+    }
 }
 
 @media (min-width: 981px) {
@@ -2123,7 +2128,7 @@
 
 /* The feedback button under an answer (2026-12-10): a labelled pill rather than the bare
    thumbs icon, which the owner found easy to miss. The latest answer adds what a comment on
-   it earns ("+5 credits") while it can still earn it. */
+   it earns ("+20 credits") while it can still earn it. */
 .message-action-row .answer-feedback-button {
     display: inline-flex;
     align-items: center;
