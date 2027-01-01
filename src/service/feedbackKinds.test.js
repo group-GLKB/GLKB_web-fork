@@ -3,7 +3,7 @@
  * suggestions overlap, so the wrong path would pay the wrong reader.
  */
 import axios from '../utils/axiosConfig';
-import { listFeedbackForReview, reviewFeedback } from './Feedback';
+import { listFeedbackForReview, replyToFeedback, reviewFeedback } from './Feedback';
 import { submitSuggestion } from './Suggestions';
 
 jest.mock('../utils/axiosConfig', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
@@ -19,6 +19,14 @@ test('a review goes to the list the row is from', async () => {
     await reviewFeedback(3, { decision: 'dismiss' });
     expect(axios.post.mock.calls.map(([url]) => url)).toEqual([
         '/api/v1/admin/suggestions/3/review', '/api/v1/admin/feedback/3/review', '/api/v1/admin/feedback/3/review',
+    ]);
+});
+
+test('so does a reply', async () => {
+    await replyToFeedback(3, { kind: 'suggestion', by: 'email', message: 'Hi' });
+    await replyToFeedback(3, { kind: 'feedback', by: 'text', message: 'Hi' });
+    expect(axios.post.mock.calls.slice(-2)).toEqual([
+        ['/api/v1/admin/suggestions/3/reply', { by: 'email', message: 'Hi' }], ['/api/v1/admin/feedback/3/reply', { by: 'text', message: 'Hi' }],
     ]);
 });
 

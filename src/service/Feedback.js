@@ -8,7 +8,9 @@
  *   GET  /api/v1/admin/feedback                  operators: the comments to review, the calls
  *   POST /api/v1/admin/feedback/{id}/review      operators: adopt or dismiss
  *   POST /api/v1/admin/feedback/{id}/interview   operators: the call happened (credits) or won't
+ *   POST /api/v1/admin/feedback/{id}/reply       operators: write to the reader
  *   POST /api/v1/admin/suggestions/{id}/review   the same review, for a suggestion
+ *   POST /api/v1/admin/suggestions/{id}/reply    the same reply, for a suggestion
  */
 import axios from '../utils/axiosConfig';
 
@@ -131,6 +133,13 @@ export const reviewFeedback = async (id, { kind, decision, note, message }) => {
     if (message) body.message = message;
     const base = kind === 'suggestion' ? ADMIN_SUGGESTIONS_URL : ADMIN_BASE_URL;
     const { data } = await axios.post(`${base}/${id}/review`, body);
+    return data;
+};
+
+/** Email the reader, or (`by: 'text'`, a phone contact) record what the operator texted. */
+export const replyToFeedback = async (id, { kind, by, message }) => {
+    const base = kind === 'suggestion' ? ADMIN_SUGGESTIONS_URL : ADMIN_BASE_URL;
+    const { data } = await axios.post(`${base}/${id}/reply`, { by, message });
     return data;
 };
 
