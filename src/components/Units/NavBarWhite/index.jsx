@@ -17,6 +17,7 @@ import {
 import {
   Close as CloseIcon,
   InfoOutlined as InfoOutlinedIcon,
+  LightbulbOutlined as LightbulbOutlinedIcon,
   Menu as MenuIcon,
   MoreHoriz as MoreHorizIcon,
   Person as PersonIcon,
@@ -69,7 +70,7 @@ import userLogoutIcon from '../../../img/user/mynaui_logout.svg';
 import citeAppIcon from '../../../img/cite/app-icon.png';
 import { CITE_PAGE_PATH } from '../../../config/citeApp';
 import { ABOUT_PATH, CHAT_HOME_PATH, isConversationPath } from '../../../config/entryRoutes';
-import { LITERATURE_REVIEW_ENABLED } from '../../../config/features';
+import { LITERATURE_REVIEW_ENABLED, SUGGESTIONS_ENABLED } from '../../../config/features';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import { getRunningConversationIds, runKindOf, subscribeToActiveRun } from '../../../service/activeRun';
 import { getRecentPriorityIds, subscribeToRecentPriority } from '../../../service/recentPriority';
@@ -89,6 +90,7 @@ import {
   toggleConversationBookmark,
 } from '../../../utils/conversationBookmarks';
 import { trackGtagEvent } from '../../../utils/gtag';
+import { openSuggestions } from '../../../utils/suggestions';
 import { prioritizeRunningConversations } from '../../../utils/recentConversations';
 import { useAuth } from '../../Auth/AuthContext';
 import useAccountTier from '../../../hooks/useAccountTier';
@@ -502,6 +504,20 @@ function NavBarWhite({ showLogo = true, hideCompactRail = false }) {
             noBottomMargin: true,
         }
     ), []);
+
+    // About GLKB, not the conversation on screen, so it sits here on every page rather than in
+    // the chat (utils/suggestions.js). On a phone the drawer closes under the dialog.
+    const suggestionsItem = useMemo(() => (
+        {
+            label: 'Suggestions',
+            onClick: () => {
+                if (isCompactSidebar) setOpen(false);
+                openSuggestions();
+            },
+            icon: <LightbulbOutlinedIcon sx={{ fontSize: 22 }} />,
+            noBottomMargin: true,
+        }
+    ), [isCompactSidebar]);
 
     const loginItem = useMemo(() => (
         {
@@ -1119,6 +1135,7 @@ function NavBarWhite({ showLogo = true, hideCompactRail = false }) {
                 <Box sx={{ mt: 'auto', pb: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                     <Divider sx={{ mx: 0, borderColor: 'var(--color-border-default)' }} />
                     <List sx={{ px: 0, py: 0 }}>
+                        {SUGGESTIONS_ENABLED && renderNavItem(suggestionsItem)}
                         {renderNavItem(citeItem)}
                     </List>
                     <List sx={{ px: 0, py: 0 }}>

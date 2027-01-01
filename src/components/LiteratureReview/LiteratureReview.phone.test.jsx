@@ -47,6 +47,8 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+    // Each test starts as a new browser: no earlier review of the same topic to ask about (recentReviews.js).
+    localStorage.clear();
     mockNavigate.mockClear();
     getChatHistoryDetailByPublicId.mockReset();
     streamReview.mockReset();

@@ -35,7 +35,6 @@ import {
   EditNote as EditNoteIcon,
   ExpandMore as ExpandMoreIcon,
   ForumOutlined as ForumOutlinedIcon,
-  LightbulbOutlined as LightbulbOutlinedIcon,
   ScienceOutlined as ScienceOutlinedIcon,
 } from '@mui/icons-material';
 import {
@@ -116,7 +115,6 @@ import { ReactComponent as ThumbsUpDownIcon } from '../../img/llm/thumbs_up_down
 import { CHAT_HOME_PATH, CHAT_NEW_PATH } from '../../config/entryRoutes';
 import FeedbackDialog from './FeedbackDialog';
 import FeedbackNudge, { dismissNudge, isNudgeDismissed } from './FeedbackNudge';
-import SuggestionDialog from './SuggestionDialog';
 import { canEarnReward, fetchFeedbackReward } from '../../service/Feedback';
 import {
   LLMAgentService,
@@ -160,7 +158,7 @@ import {
   toggleConversationBookmark,
 } from '../../utils/conversationBookmarks';
 import { createQuerySubmitSuccessTracker, trackGtagEvent } from '../../utils/gtag';
-import { CREDITS_PURCHASE_URL, INVESTIGATE_ENABLED, SIDE_CHAT_ENABLED, SUGGESTIONS_ENABLED } from '../../config/features';
+import { CREDITS_PURCHASE_URL, INVESTIGATE_ENABLED, SIDE_CHAT_ENABLED } from '../../config/features';
 import {
     isSideChatShortcut,
     runProgressLines,
@@ -2080,7 +2078,10 @@ function LLMAgent({ isRouteActive = true }) {
        Before this existed the id lived only in router state and sessionStorage, so a link
        could not open a conversation and closing the tab lost which one was open — the page
        came back empty and bounced to the home page. */
-    const { publicId: routePublicId } = useParams();
+    const { publicId } = useParams();
+    const routePublicId = isRouteActive ? publicId : undefined;
+    const [routeResult, setRouteResult] = useState(null);
+    const [routeAttempt, setRouteAttempt] = useState(0);
     const initialRunSnapshotRef = useRef(undefined);
     if (initialRunSnapshotRef.current === undefined) {
         initialRunSnapshotRef.current = readActiveRunSnapshot() || null;
@@ -2226,8 +2227,6 @@ function LLMAgent({ isRouteActive = true }) {
     const [feedbackNudgeOpen, setFeedbackNudgeOpen] = useState(false);
     const [feedbackSuccessOpen, setFeedbackSuccessOpen] = useState(false);
     const [feedbackSuccessText, setFeedbackSuccessText] = useState('Feedback submitted.');
-    // The header's "Suggestions" dialog: the conversation it was opened on, or null when closed.
-    const [suggestionTarget, setSuggestionTarget] = useState(null);
     const [isEditingChatTitle, setIsEditingChatTitle] = useState(false);
     const [chatTitleDraft, setChatTitleDraft] = useState('');
     const [isQueryLimitReached, setIsQueryLimitReached] = useState(false);
@@ -3484,6 +3483,16 @@ function LLMAgent({ isRouteActive = true }) {
         let isMounted = true;
 
         const initializeConversations = async () => {
+            const routeFailed = (error) => {
+                if (!isMounted || !routePublicId) return;
+                const status = error?.response?.status;
+                setRouteResult({ id: routePublicId, status: [404, 422, 403].includes(status)
+                    ? 'missing' : 'failed' });
+                setIsConversationLoading(false);
+                setLoadingConversationId(null);
+            };
+            setRouteResult(previous => isAuthenticated && routePublicId && previous?.id === routePublicId
+                ? previous : null);
             if (!isAuthenticated) {
                 setConversationsState([]);
                 setActiveConversationIdState(null);
@@ -3524,12 +3533,15 @@ function LLMAgent({ isRouteActive = true }) {
                 try {
                     fromRoute = await fetchConversationDetailByPublicId(routePublicId);
                 } catch (error) {
-                    // A bad or foreign id is a 404 from the backend, which checks ownership.
-                    // Fall through to whatever else this mount knows about rather than
-                    // stranding the reader on an empty page.
-                    logDev('[LLM] Failed to open conversation from the URL', error);
+                    // Never restore a different conversation under an explicit URL.
+                    routeFailed(error);
+                    return;
                 }
                 if (!isMounted) return;
+                if (!fromRoute?.id) {
+                    routeFailed();
+                    return;
+                }
             }
             let nextActiveId = fromRoute?.id
                 || initialRunSnapshotRef.current?.conversationId
@@ -3577,7 +3589,9 @@ function LLMAgent({ isRouteActive = true }) {
                 logDev('[LLM] Failed to load conversations', error);
             }
 
+            if (!isMounted) return;
             if (shouldSkipRestore) {
+                if (routePublicId) setRouteResult({ id: routePublicId, status: 'ready' });
                 return;
             }
 
@@ -3688,6 +3702,7 @@ function LLMAgent({ isRouteActive = true }) {
                         : displayMessages);
                     setActiveConversationIdState(String(nextActiveId));
                     activeConversationIdRef.current = String(nextActiveId);
+                    if (routePublicId) setRouteResult({ id: routePublicId, status: 'ready' });
                     if (storedAnswered) {
                         // Already answered here, by a recovery the server never heard about.
                         setIsLoading(false);
@@ -3719,6 +3734,7 @@ function LLMAgent({ isRouteActive = true }) {
                         setStreamingStepName('');
                     }
                 } catch (error) {
+                    routeFailed(error);
                     logDev('[LLM] Failed to load conversation detail', error);
                 } finally {
                     if (isMounted && loadingConversationIdRef.current === targetId) {
@@ -3741,7 +3757,7 @@ function LLMAgent({ isRouteActive = true }) {
         // `applyPendingClarification` and `restoreQueuedPrompts` are `useCallback(_, [])` —
         // stable for the life of the mount, so naming them changes nothing but the linter.
     }, [authLoading, isAuthenticated, location.state?.initialQuery, location.state?.conversationId,
-        routePublicId, resumeUnfinishedRun, cancelStreaming,
+        routePublicId, routeAttempt, resumeUnfinishedRun, cancelStreaming,
         applyPendingClarification, restoreQueuedPrompts]);
 
     /* Reattach a run that has no conversation behind it.
@@ -4045,6 +4061,12 @@ function LLMAgent({ isRouteActive = true }) {
      * the answer, wherever they had scrolled to beforehand.
      */
     const scrollFrameRef = useRef(0);
+    // A new chat can gain its URL while streaming. Keep its DOM mounted during that lookup.
+    const ownRun = isLoading && activeConversation?.publicId === routePublicId;
+    const routeStatus = routeResult?.id === routePublicId ? routeResult?.status : null;
+    const linkLoading = authLoading || (isAuthenticated && !routeStatus && !ownRun);
+    const showTranscript = isRouteActive && (!routePublicId
+        || (!linkLoading && !isGuest && (!routeStatus || routeStatus === 'ready')));
     const pinnedToBottomRef = useRef(true);
     const lastMessageCountRef = useRef(chatHistory.length);
     const scrollToBottom = useCallback((smooth = true) => {
@@ -4074,7 +4096,7 @@ function LLMAgent({ isRouteActive = true }) {
         onScroll();
         container.addEventListener('scroll', onScroll, { passive: true });
         return () => container.removeEventListener('scroll', onScroll);
-    }, [activeConversationId, isRouteActive]);
+    }, [activeConversationId, showTranscript]);
 
     const handleClick = (event, link) => {
         event.preventDefault();
@@ -4395,7 +4417,7 @@ function LLMAgent({ isRouteActive = true }) {
     }, []);
 
     useEffect(() => {
-        if (!isRouteActive || useMobileReferencesDrawer || !splitContainerRef.current) return undefined;
+        if (!showTranscript || useMobileReferencesDrawer || !splitContainerRef.current) return undefined;
         const splitContainer = splitContainerRef.current;
 
         const updateReferenceLayout = () => {
@@ -4408,7 +4430,7 @@ function LLMAgent({ isRouteActive = true }) {
         const resizeObserver = new ResizeObserver(updateReferenceLayout);
         resizeObserver.observe(splitContainer);
         return () => resizeObserver.disconnect();
-    }, [isRouteActive, useMobileReferencesDrawer]);
+    }, [showTranscript, useMobileReferencesDrawer]);
 
     const updateSplitWidth = useCallback((clientX) => {
         if (!splitContainerRef.current) return;
@@ -6524,7 +6546,7 @@ function LLMAgent({ isRouteActive = true }) {
             cancelAnimationFrame(animationFrameId);
             container.removeEventListener('scroll', handleScroll);
         };
-    }, [chatHistory, isProcessing]);
+    }, [chatHistory, isProcessing, showTranscript]);
 
     // useEffect(() => {
     //     if (!isLoading && !isProcessing && chatHistory.length > 0) {
@@ -7067,15 +7089,21 @@ function LLMAgent({ isRouteActive = true }) {
     };
 
     /* The feedback button under an answer passes the answer's row id (the `Saved` frame's
-       `messageId`, or the stored message's `id`): feedback is per answer, and only a named
-       answer can earn the comment reward (FeedbackDialog). */
+       `messageId`, or the stored message's `id`): feedback is about one answer, and the
+       backend refuses it without one (FeedbackDialog). What is about GLKB in general is a
+       suggestion (components/Suggestions). */
     const handleOpenFeedback = (messageId) => {
         const historyId = activeConversationIdRef.current || activeConversationId;
         if (!historyId) {
             message.error('Open a saved conversation to leave feedback.');
             return;
         }
-        setFeedbackTarget({ historyId, messageId: messageId ?? null });
+        // Feedback is about one answer; one that is not saved yet has no id to name it by.
+        if (messageId == null) {
+            message.error('This answer is not saved yet. Try again in a moment.');
+            return;
+        }
+        setFeedbackTarget({ historyId, messageId });
     };
 
     const handleCloseFeedback = () => setFeedbackTarget(null);
@@ -7099,22 +7127,6 @@ function LLMAgent({ isRouteActive = true }) {
         setFeedbackSuccessOpen(true);
         // The reward is bonus credits: the balance shown in the composer and the header moves.
         if (creditsGranted > 0) fetchUsage({ isAuthenticated: true });
-    };
-
-    /* "Suggestions" in the header: about the whole conversation (a new chat has no id yet, and
-       the backend takes it without one). Saved to the backend's CSV; the success toast is the
-       feedback one. */
-    const handleOpenSuggestion = () => {
-        const historyId = activeConversationIdRef.current || activeConversationId || null;
-        setSuggestionTarget({ historyId });
-    };
-
-    const handleCloseSuggestion = () => setSuggestionTarget(null);
-
-    const handleSuggestionSubmitted = ({ text }) => {
-        setSuggestionTarget(null);
-        setFeedbackSuccessText(text);
-        setFeedbackSuccessOpen(true);
     };
 
     const handleCloseFeedbackSuccess = (_, reason) => {
@@ -7938,6 +7950,37 @@ function LLMAgent({ isRouteActive = true }) {
         return null;
     }
 
+    if (!showTranscript) {
+        if (linkLoading) {
+            return <Box sx={{ display: 'grid', placeItems: 'center', height: '100%' }}>
+                <CircularProgress aria-label="Loading conversation" />
+            </Box>;
+        }
+        if (isGuest || routeStatus === 'missing' || routeStatus === 'failed') {
+            const failed = !isGuest && routeStatus === 'failed';
+            return (
+                <Stack alignItems="center" justifyContent="center" spacing={2}
+                    sx={{ height: '100%', p: 3, textAlign: 'center' }}>
+                    <Typography variant="h5" component="h1">
+                        {isGuest ? 'Sign in to view this conversation'
+                            : failed ? 'Could not load conversation' : 'Conversation not found'}
+                    </Typography>
+                    <Typography role="alert" color="text.secondary">
+                        {isGuest ? 'Sign in with the account that created it. If the link is incorrect or the conversation was deleted, it won’t be available.'
+                            : failed ? 'Please try again in a moment.'
+                                : 'The link may be incorrect, the conversation was deleted, or you may not have access.'}
+                    </Typography>
+                    {isGuest && <MuiButton variant="contained" onClick={() => openLoginModal()}>Sign in</MuiButton>}
+                    {failed && <MuiButton variant="contained" onClick={() => {
+                        setRouteResult(null);
+                        setRouteAttempt(n => n + 1);
+                    }}>Try again</MuiButton>}
+                    <MuiButton onClick={() => navigate(CHAT_HOME_PATH)}>Back to chat</MuiButton>
+                </Stack>
+            );
+        }
+    }
+
     if (hasNothingToShow) {
         return <Navigate to={CHAT_HOME_PATH} replace />;
     }
@@ -8252,13 +8295,6 @@ function LLMAgent({ isRouteActive = true }) {
                 onSubmitted={handleFeedbackSubmitted}
             />
 
-            <SuggestionDialog
-                open={Boolean(suggestionTarget)}
-                historyId={suggestionTarget?.historyId}
-                onClose={handleCloseSuggestion}
-                onSubmitted={handleSuggestionSubmitted}
-            />
-
             <div className="llm-page">
                 <Grid className="llm-grid" container sx={{ width: "100%" }}>
                     <Grid item xs={12} className="llm-subgrid">
@@ -8342,23 +8378,6 @@ function LLMAgent({ isRouteActive = true }) {
                                                             </IconButton>
                                                         </Box>
                                                         <Box className="llm-header-actions">
-                                                        {/* Suggestions about this conversation (2026-12-10):
-                                                            signed-in readers only, since the backend
-                                                            records whose suggestion it is. Off on
-                                                            glkb.org until its backend has
-                                                            /suggestions (SUGGESTIONS_ENABLED). */}
-                                                        {SUGGESTIONS_ENABLED && !authLoading && isAuthenticated && (
-                                                            <MuiButton
-                                                                className={`llm-header-side-chat llm-header-suggestion${useMobileReferencesDrawer ? ' mobile' : ''}`}
-                                                                onClick={handleOpenSuggestion}
-                                                                startIcon={<LightbulbOutlinedIcon />}
-                                                                aria-haspopup="dialog"
-                                                                aria-label={useMobileReferencesDrawer ? 'Suggestions' : undefined}
-                                                                title="Suggest how we can improve. Useful suggestions earn free credits."
-                                                            >
-                                                                {useMobileReferencesDrawer ? null : 'Suggestions'}
-                                                            </MuiButton>
-                                                        )}
                                                         {/* The side chat (Codex's "Open Side Chat"): top right
                                                             of a conversation, beside References. */}
                                                         {sideChatAvailable && (

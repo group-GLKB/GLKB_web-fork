@@ -8,11 +8,15 @@
  *   GET  /api/v1/admin/feedback                  operators: the comments to review, the calls
  *   POST /api/v1/admin/feedback/{id}/review      operators: adopt or dismiss
  *   POST /api/v1/admin/feedback/{id}/interview   operators: the call happened (credits) or won't
+ *   POST /api/v1/admin/feedback/{id}/reply       operators: write to the reader
+ *   POST /api/v1/admin/suggestions/{id}/review   the same review, for a suggestion
+ *   POST /api/v1/admin/suggestions/{id}/reply    the same reply, for a suggestion
  */
 import axios from '../utils/axiosConfig';
 
 const FEEDBACK_BASE_URL = '/api/v1/feedback';
 const ADMIN_BASE_URL = '/api/v1/admin/feedback';
+const ADMIN_SUGGESTIONS_URL = '/api/v1/admin/suggestions';
 
 export const CONTACT_ACCOUNT_EMAIL = 'account_email';
 export const CONTACT_OTHER_EMAIL = 'other_email';
@@ -117,15 +121,25 @@ export const fetchFeedbackReward = async ({ historyId, messageId } = {}) => {
 };
 
 export const listFeedbackForReview = async ({ status = 'pending', limit = 50, offset = 0 } = {}) => {
-    const { data } = await axios.get(ADMIN_BASE_URL, { params: { status, limit, offset } });
+    // kind=all: suggestions too. A backend from before the merge ignores it and lists feedback.
+    const { data } = await axios.get(ADMIN_BASE_URL, { params: { status, limit, offset, kind: 'all' } });
     return data;
 };
 
-export const reviewFeedback = async (id, { decision, note, message }) => {
+/** `kind` says which list `id` is from: feedback 3 and suggestion 3 are different readers'. */
+export const reviewFeedback = async (id, { kind, decision, note, message }) => {
     const body = { decision };
     if (note) body.note = note;
     if (message) body.message = message;
-    const { data } = await axios.post(`${ADMIN_BASE_URL}/${id}/review`, body);
+    const base = kind === 'suggestion' ? ADMIN_SUGGESTIONS_URL : ADMIN_BASE_URL;
+    const { data } = await axios.post(`${base}/${id}/review`, body);
+    return data;
+};
+
+/** Email the reader, or (`by: 'text'`, a phone contact) record what the operator texted. */
+export const replyToFeedback = async (id, { kind, by, message }) => {
+    const base = kind === 'suggestion' ? ADMIN_SUGGESTIONS_URL : ADMIN_BASE_URL;
+    const { data } = await axios.post(`${base}/${id}/reply`, { by, message });
     return data;
 };
 

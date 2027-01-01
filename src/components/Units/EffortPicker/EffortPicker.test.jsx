@@ -3,15 +3,20 @@
  * for which (service/effortLevels.js; the three-repo effort contract, 2026-11-05).
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
 /* eslint-disable import/first */
 jest.mock('../../../utils/gtag', () => ({ trackGtagEvent: jest.fn() }));
+// Only the network call is faked.
+jest.mock('../../../service/serviceTiers', () => ({
+    ...jest.requireActual('../../../service/serviceTiers'),
+    fetchTierPricing: jest.fn(),
+}));
 
-import { chooseEffort, EffortLevels } from '.';
+import EffortPicker, { chooseEffort, EffortLevels } from '.';
 import { effortLevel, setServerEfforts } from '../../../service/effortLevels';
-import { parsePricing, tierCreditsForEffort } from '../../../service/serviceTiers';
+import { fetchTierPricing, parsePricing, tierCreditsForEffort } from '../../../service/serviceTiers';
 import { GUEST_HIGH_REASON, GUEST_INVESTIGATE_REASON, guestEffortReason } from '../../../utils/refusals';
 /* eslint-enable import/first */
 
@@ -91,5 +96,69 @@ describe('with them', () => {
         expect(tierCreditsForEffort(advanced, 'high')).toBe(10);
         expect(tierCreditsForEffort(advanced, 'medium')).toBe(5);
         expect(tierCreditsForEffort(advanced, 'max')).toBe(60);
+    });
+});
+
+describe('Escape', () => {
+    beforeEach(() => {
+        setServerEfforts(parsePricing(RAW).efforts);
+        fetchTierPricing.mockResolvedValue(parsePricing(RAW));
+    });
+
+    const setup = () => {
+        const onPageEscape = jest.fn();
+        const props = { onTierChange: jest.fn(), onEffortChange: jest.fn(), onOpenChange: jest.fn() };
+        render(
+            // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+            <div onKeyDown={onPageEscape}>
+                <textarea aria-label="question" />
+                <EffortPicker tier="advanced" effort="medium" {...props} />
+            </div>,
+        );
+        return { ...props, onPageEscape };
+    };
+    const chip = async () => {
+        const button = screen.getByRole('button', { name: /^Model and effort/ });
+        await waitFor(() => expect(button).toBeEnabled());      // the prices are in
+        return button;
+    };
+    const menu = () => screen.queryByRole('menu', { name: 'Model and effort' });
+
+    it('closes the menu while the cursor is still in the question, and leaves it there', async () => {
+        const { onPageEscape, onTierChange, onEffortChange, onOpenChange } = setup();
+        const box = screen.getByLabelText('question');
+        box.focus();
+        fireEvent.click(await chip());
+        expect(menu()).toBeInTheDocument();
+        fireEvent.keyDown(box, { key: 'Escape' });
+        expect(menu()).not.toBeInTheDocument();
+        expect(box).toHaveFocus();
+        expect(onOpenChange).toHaveBeenLastCalledWith(false);
+        expect(onTierChange).not.toHaveBeenCalled();
+        expect(onEffortChange).not.toHaveBeenCalled();
+        // The side chat closes on Escape too: this one was for the menu.
+        expect(onPageEscape).not.toHaveBeenCalled();
+    });
+
+    it('closes the menu and its submenu from inside, and gives the focus back to the chip', async () => {
+        setup();
+        fireEvent.click(await chip());
+        fireEvent.click(screen.getByRole('button', { name: /^Effort/ }));
+        row('High').focus();
+        fireEvent.keyDown(row('High'), { key: 'Escape' });
+        expect(menu()).not.toBeInTheDocument();
+        expect(screen.queryByRole('menu', { name: 'Effort' })).not.toBeInTheDocument();
+        expect(await chip()).toHaveFocus();
+    });
+
+    it('leaves other keys, an input method\'s Escape and a closed menu alone', async () => {
+        const { onPageEscape } = setup();
+        const box = screen.getByLabelText('question');
+        fireEvent.keyDown(box, { key: 'Escape' });
+        expect(onPageEscape).toHaveBeenCalledTimes(1);
+        fireEvent.click(await chip());
+        fireEvent.keyDown(box, { key: 'a' });
+        fireEvent.keyDown(box, { key: 'Escape', isComposing: true });
+        expect(menu()).toBeInTheDocument();
     });
 });

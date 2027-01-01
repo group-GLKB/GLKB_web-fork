@@ -1,19 +1,19 @@
 /**
- * Suggestions about a conversation (glkb-backend app/api/v1/suggestions.py, 2026-12-10).
+ * Suggestions about GLKB in general (glkb-backend app/api/v1/suggestions.py). Feedback on one answer
+ * is service/Feedback.js.
  *
- *   POST /api/v1/suggestions   {history_id?, suggestion} -> 201 {ok, message, created_at}
+ *   POST /api/v1/suggestions   {suggestion, page?, contact_method?} -> 201 {ok, message, created_at}
  *
- * The backend appends each one to a CSV with the reader's account and the conversation; the
- * team reads them and adds free credits for useful ones by hand.
+ * The team reads them on /admin/feedback with the feedback on answers; adopting one adds free
+ * credits. `contact_method: account_email` because the dialog says we may email the reader.
  */
 import axios from '../utils/axiosConfig';
 
 export const SUGGESTION_MAX_LENGTH = 5000;
 
-export const submitSuggestion = async ({ historyId, suggestion }) => {
-    const payload = { suggestion: String(suggestion ?? '').trim() };
-    const id = Number(historyId);
-    if (Number.isInteger(id) && id > 0) payload.history_id = id;
+export const submitSuggestion = async ({ suggestion, page }) => {
+    const payload = { suggestion: String(suggestion ?? '').trim(), contact_method: 'account_email' };
+    if (page) payload.page = page;
     const { data } = await axios.post('/api/v1/suggestions', payload);
     return data;
 };

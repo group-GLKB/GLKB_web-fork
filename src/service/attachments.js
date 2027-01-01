@@ -240,11 +240,53 @@ const canvasToBlob = (canvas, type, quality) => new Promise((resolve) => {
     }
 });
 
+const ALPHA_SAMPLE_EDGE = 256;
+
+const newCanvas = (width, height) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width));
+    canvas.height = Math.max(1, Math.round(height));
+    return canvas;
+};
+
 /**
- * The file itself when its long side is within MAX_IMAGE_EDGE (or it is not an image, or this
- * browser cannot decode it here), otherwise a resized copy: PNG stays PNG (figures with text stay
- * sharp), JPEG and WebP become JPEG at quality 0.9. Never throws — a resize that fails uploads
- * the original, and the backend's size limit still applies.
+ * Whether a decoded image has see-through pixels. Read from a small copy (at most 256 px on its long
+ * side): enough to find a transparent background, and cheap. False when this browser will not let
+ * the page read a canvas back.
+ */
+export const hasTransparentPixels = (bitmap) => {
+    try {
+        const scale = Math.min(1, ALPHA_SAMPLE_EDGE / Math.max(bitmap.width, bitmap.height));
+        const canvas = newCanvas(bitmap.width * scale, bitmap.height * scale);
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        if (!context) return false;
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+        for (let i = 3; i < data.length; i += 4) {
+            if (data[i] < 255) return true;
+        }
+        return false;
+    } catch (error) {
+        return false;
+    }
+};
+
+/**
+ * What is uploaded for a picture.
+ *
+ * - The file itself when its long side is within MAX_IMAGE_EDGE and it has no transparency (or it is
+ *   not an image, or a GIF, or this browser cannot decode it here).
+ * - A copy on WHITE when it has transparent pixels (analytics list item 14, 2026-12-18): a paper
+ *   screenshot with a transparent background — a region copied from a PDF viewer, a figure copied
+ *   from a web page — went to the model as it was, the model saw the transparency as black, and black
+ *   text on it read as "a black bar" or "blank". The page shows the picture on white, so white is
+ *   what the reader saw.
+ * - A resized copy when its long side is over MAX_IMAGE_EDGE, on white too.
+ *
+ * PNG stays PNG (figures with text stay sharp); JPEG and WebP become JPEG at quality 0.9. A resize
+ * alone is kept only when it is smaller than the original. A flattened copy is always used, unless it
+ * would be over MAX_IMAGE_BYTES as a PNG, when it goes as JPEG. Never throws: anything that fails
+ * uploads the original, and the backend's size limit still applies.
  */
 export const resizeImageIfNeeded = async (file) => {
     // A GIF goes up as it is: a canvas would keep only its first frame.
@@ -254,18 +296,29 @@ export const resizeImageIfNeeded = async (file) => {
     try {
         bitmap = await createImageBitmap(file);
         const longest = Math.max(bitmap.width, bitmap.height);
-        if (!longest || longest <= MAX_IMAGE_EDGE) return file;
-        const scale = MAX_IMAGE_EDGE / longest;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        if (!longest) return file;
+        const mime = mimeTypeOf(file);
+        const resize = longest > MAX_IMAGE_EDGE;
+        // A JPEG has no alpha channel to look at.
+        const flatten = mime !== 'image/jpeg' && hasTransparentPixels(bitmap);
+        if (!resize && !flatten) return file;
+        const scale = resize ? MAX_IMAGE_EDGE / longest : 1;
+        const canvas = newCanvas(bitmap.width * scale, bitmap.height * scale);
         const context = canvas.getContext('2d');
         if (!context) return file;
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
         context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const keepPng = mimeTypeOf(file) === 'image/png';
+        let keepPng = mime === 'image/png';
+        let blob = await canvasToBlob(canvas, keepPng ? 'image/png' : 'image/jpeg', keepPng ? undefined : 0.9);
+        if (flatten && keepPng && blob && blob.size > MAX_IMAGE_BYTES) {
+            keepPng = false;
+            blob = await canvasToBlob(canvas, 'image/jpeg', 0.9);
+        }
+        if (!blob) return file;
+        if (!flatten && blob.size >= (Number(file.size) || Infinity)) return file;
+        if (flatten && blob.size > MAX_IMAGE_BYTES) return file;
         const type = keepPng ? 'image/png' : 'image/jpeg';
-        const blob = await canvasToBlob(canvas, type, keepPng ? undefined : 0.9);
-        if (!blob || blob.size >= (Number(file.size) || Infinity)) return file;
         const base = String(file.name || 'image').replace(/\.[^.]+$/, '');
         const name = keepPng ? `${base}.png` : `${base}.jpg`;
         try {

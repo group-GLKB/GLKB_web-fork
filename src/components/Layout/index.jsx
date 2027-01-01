@@ -24,6 +24,7 @@ import { isRunActive } from '../../service/activeRun';
 import { trackGtagEvent } from '../../utils/gtag';
 import LoginModal from '../Auth/LoginModal';
 import ReferralNotices from '../Referral/ReferralNotices';
+import Suggestions from '../Suggestions';
 import PersistentAgentSurface from './PersistentAgentSurface';
 import NavBarWhite from '../Units/NavBarWhite';
 
@@ -194,6 +195,8 @@ const AppLayout = () => {
             <LoginModal />
             {/* An invite link's banner and the welcome after it pays out, on any page. */}
             <ReferralNotices />
+            {/* "Suggestions", opened from the sidebar, Settings or the site footer. */}
+            <Suggestions />
         </>
     );
 };

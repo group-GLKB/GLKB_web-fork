@@ -11,6 +11,7 @@ import {
     AttachConflict,
     AttachmentChips,
     attachmentBlockedNote,
+    longFilesNote,
     MessageAttachments,
 } from './index';
 import useAttachments from './useAttachments';
@@ -391,5 +392,48 @@ describe('the files on a sent message', () => {
     it('draws nothing for a message without attachments', () => {
         const { container } = render(<MessageAttachments attachments={undefined} />);
         expect(container).toBeEmptyDOMElement();
+    });
+});
+
+// Analytics list item 15 (2026-12-18): two long files were read "only at the beginning", and the
+// reader learned it from the answer. The chat composer now says so when the files are attached.
+describe('long files in a chat composer', () => {
+    const ready = (key, name, attachment) => ({ key, kind: attachment.kind || 'file', name, size: 1, status: 'ready',
+        attachment: { id: key, ...attachment } });
+
+    it('names a file the backend cut at upload', () => {
+        const items = [ready('d', 'site_plan.dxf', { kind: 'file', char_count: 400000, truncated: true })];
+        expect(longFilesNote(items)).toBe('site_plan.dxf is long: only its first part (about 400,000 characters) will be read.');
+        render(<AttachmentChips variant="design" items={items} onRemove={() => {}} />);
+        expect(screen.getByRole('status')).toHaveTextContent('site_plan.dxf is long');
+    });
+
+    it('says so for several cut files, and for files long only together', () => {
+        expect(longFilesNote([
+            ready('a', 'a.dxf', { kind: 'file', truncated: true }),
+            ready('b', 'b.dxf', { kind: 'file', truncated: true }),
+        ])).toMatch(/^These files are long: only the first part of each/);
+        expect(longFilesNote([
+            ready('a', 'a.txt', { kind: 'file', char_count: 300000 }),
+            ready('b', 'b.txt', { kind: 'file', char_count: 300000 }),
+        ])).toMatch(/^These files are long together/);
+    });
+
+    it('says nothing when every file will be read whole, for pictures, or before an upload is done', () => {
+        expect(longFilesNote([
+            ready('a', 'a.txt', { kind: 'file', char_count: 200000 }),
+            ready('b', 'b.pdf', { kind: 'pdf', char_count: 200000 }),
+        ])).toBe('');
+        expect(longFilesNote([ready('i', 'fig.png', { kind: 'image', truncated: true })])).toBe('');
+        expect(longFilesNote([{ key: 'u', kind: 'file', name: 'x.dxf', status: 'uploading', progress: 0.5 }])).toBe('');
+        expect(longFilesNote(undefined)).toBe('');
+        render(<AttachmentChips variant="design" items={[ready('a', 'a.txt', { kind: 'file', char_count: 10 })]} onRemove={() => {}} />);
+        expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('gives way to a note about why the question cannot be sent', () => {
+        const items = [ready('d', 'site_plan.dxf', { kind: 'file', truncated: true })];
+        render(<AttachmentChips variant="design" items={items} blockedNote="Remove the failed file to send." onRemove={() => {}} />);
+        expect(screen.getByRole('status')).toHaveTextContent('Remove the failed file to send.');
     });
 });

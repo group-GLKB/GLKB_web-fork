@@ -61,6 +61,21 @@ const open = async (name = /^Model: /) => {
     return screen.getByRole('listbox', { name: 'Model' });
 };
 
+it('closes on Escape without changing the model and restores focus to the trigger', async () => {
+    const onOpenChange = jest.fn();
+    const { onChange } = setup({ onOpenChange });
+    await open();
+    const trigger = screen.getByRole('button', { name: /^Model: / });
+    const option = screen.getAllByRole('option')[0];
+    option.focus();
+    fireEvent.keyDown(option, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(onChange).not.toHaveBeenCalled();
+});
+
 describe('what it offers', () => {
     it('lists the enabled tiers, most capable first, and hides Advanced', async () => {
         setup({ value: 'standard' });

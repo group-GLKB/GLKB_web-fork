@@ -1,7 +1,10 @@
 import React from 'react';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CheckIcon from '@mui/icons-material/Check';
+import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined';
 
+import { SUGGESTIONS_ENABLED } from '../../config/features';
+import { openSuggestions } from '../../utils/suggestions';
 import BetaBadge from '../Units/BetaBadge';
 
 /** The four steps of a review, as the design names them. */
@@ -46,15 +49,23 @@ export function TopBar({ step, onHome, onNew, actions }) {
 /**
  * The phone's bar (the phone design): back, "Literature Review" over the step, one action on the
  * right, and the four steps as a segmented bar underneath. It stands in for the app's own phone
- * header, which Layout leaves out on these pages.
+ * header, which Layout leaves out on these pages, so it carries "Suggestions" itself: the sidebar
+ * that has it elsewhere cannot be opened from here.
  */
 export function PhoneTopBar({ step, onHome, onNew, action }) {
     return (
         <header className="lr-mtopbar">
             <div className="lr-mtopbar-row">
-                <button type="button" className="lr-mtopbar-back" aria-label="Home" onClick={onHome}>
-                    <ArrowBackIcon style={{ width: 24, height: 24 }} />
-                </button>
+                <div className="lr-mtopbar-start">
+                    <button type="button" className="lr-mtopbar-back" aria-label="Home" onClick={onHome}>
+                        <ArrowBackIcon style={{ width: 24, height: 24 }} />
+                    </button>
+                    {SUGGESTIONS_ENABLED ? (
+                        <button type="button" className="lr-mtopbar-back" aria-label="Suggestions" onClick={openSuggestions}>
+                            <LightbulbOutlinedIcon style={{ width: 22, height: 22 }} />
+                        </button>
+                    ) : null}
+                </div>
                 <div className="lr-mtopbar-title">
                     <button type="button" className="lr-mtopbar-kicker" onClick={onNew}>
                         Literature Review<BetaBadge style={{ marginLeft: 4, padding: '0 4px', fontSize: 9, lineHeight: '13px' }} />

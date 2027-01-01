@@ -113,6 +113,7 @@ const EffortPicker = ({
     const [subOpen, setSubOpen] = useState(false);
     const [subSide, setSubSide] = useState('right');
     const chipRef = useRef(null);
+    const menuRef = useRef(null);
     const pipeline = effortPipeline(effort);
     const { tiers, selected, selectedRow, clearResolved } = useTierChoice({
         value: tier, pipeline, isGuest, onResolveDefault: onTierResolveDefault,
@@ -121,6 +122,25 @@ const EffortPicker = ({
     const onOpenChangeRef = useRef(onOpenChange);
     onOpenChangeRef.current = onOpenChange;
     useEffect(() => { onOpenChangeRef.current?.(open); }, [open]);
+
+    /* Escape closes the menu wherever the focus is: opening it leaves the cursor in the question,
+       so a handler on the menu alone never heard the key. Caught before the page's own handlers
+       (the side chat closes on Escape too). The focus goes back to the chip only if it was in the
+       menu that is going away. */
+    useEffect(() => {
+        if (!open) return undefined;
+        const onKeyDown = (event) => {
+            if (event.key !== 'Escape' || event.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const inMenu = menuRef.current?.contains(document.activeElement);
+            setOpen(false);
+            setSubOpen(false);
+            if (inMenu) chipRef.current?.focus({ preventScroll: true });
+        };
+        document.addEventListener('keydown', onKeyDown, true);
+        return () => document.removeEventListener('keydown', onKeyDown, true);
+    }, [open]);
 
     /* The menu is right-aligned to the chip and sits GAP px off the composer's edge, so the
        anchor is the chip's horizontal extent over the composer's vertical one. */
@@ -207,11 +227,11 @@ const EffortPicker = ({
                         }}
                     >
                         <div
+                            ref={menuRef}
                             className="effort-menu-wrap"
                             style={{ width: MENU_WIDTH }}
                             onMouseDown={(event) => event.stopPropagation()}
                             onClick={(event) => event.stopPropagation()}
-                            onKeyDown={(event) => { if (event.key === 'Escape') close(); }}
                         >
                             <div className="effort-menu" role="menu" aria-label="Model and effort">
                                 {tiers.map((entry) => {

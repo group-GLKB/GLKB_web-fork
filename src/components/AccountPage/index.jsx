@@ -26,7 +26,7 @@ import {
 } from '../../service/Tier';
 import { CHAT_HOME_PATH } from '../../config/entryRoutes';
 import { fetchUsage } from '../../service/credits';
-import { ADD_FUNDS_URL, isProductionSite, OAUTH_CONNECT_ENABLED } from '../../config/features';
+import { ADD_FUNDS_URL, isProductionSite, OAUTH_CONNECT_ENABLED, SUGGESTIONS_ENABLED } from '../../config/features';
 import { fetchBalance, fetchBilling, formatUsd } from '../../service/balance';
 import { DEFAULT_CREDITS_PER_USD, fetchTierPricing } from '../../service/serviceTiers';
 import { BillingDialog, BuyMoreDialog, LeavingDialog } from './Billing';
@@ -34,6 +34,7 @@ import ConnectedApps from './ConnectedApps';
 import InvitePanel from './Invite';
 import { fetchMyReferral } from '../../service/referrals';
 import { trackGtagEvent } from '../../utils/gtag';
+import { openSuggestions } from '../../utils/suggestions';
 import { useAuth } from '../Auth/AuthContext';
 import {
     browserNotifyPermission,
@@ -415,6 +416,17 @@ const AccountPage = () => {
                         </svg>
                         Upgrade with Code
                     </button>
+                    {/* The app's sidebar, which carries this elsewhere, is not shown beside this one. */}
+                    {SUGGESTIONS_ENABLED ? (
+                        <button type="button" className="settings-nav-item" onClick={openSuggestions}>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <path d="M9 18h6"></path>
+                                <path d="M10 22h4"></path>
+                                <path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"></path>
+                            </svg>
+                            Suggestions
+                        </button>
+                    ) : null}
                     </nav>
                 )}
 
