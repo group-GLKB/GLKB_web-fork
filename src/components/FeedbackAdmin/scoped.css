@@ -78,6 +78,7 @@
     border: 1px solid var(--color-border-default);
     border-radius: 16px;
     background: var(--color-background-surface);
+    overflow-wrap: anywhere; /* long addresses on a phone */
 }
 
 .fa-card-head {
@@ -158,6 +159,26 @@
     font-size: 14px;
     line-height: 20px;
 }
+
+.fa-history {
+    margin: 12px 0 8px;
+    padding: 0 0 0 12px;
+    border-left: 2px solid var(--color-border-default);
+    color: var(--color-text-tertiary);
+    font-size: 14px;
+    line-height: 20px;
+    list-style: none;
+}
+
+.fa-history li + li { margin-top: 8px; }
+
+.fa-said {
+    margin: 2px 0 0;
+    color: var(--color-text-primary);
+    white-space: pre-wrap;
+}
+
+.fa-reply { margin-top: 8px; }
 
 .fa-actions {
     display: flex;
